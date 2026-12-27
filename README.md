@@ -9,6 +9,14 @@ npm run web        # the same app in a browser
 npm run doctor     # checks what this computer needs
 ```
 
+To open this Codespace build on an Android phone, run this in the project terminal:
+
+```sh
+BLOOD_CC=/usr/bin/clang BLOOD_WASM_LD=/usr/bin/wasm-ld-18 npm start -- --tunnel ngrok
+```
+
+Wait for the QR code, then scan it with Expo Go. Keep the terminal running while you use the app.
+
 The app is `src/main.blood`. Save it and the phone follows, with its state kept. The animation runs in Expo Go on Android and iOS.
 
 Expo Go is enough while you write the app. To build your own app, with your code compiled for the phone:

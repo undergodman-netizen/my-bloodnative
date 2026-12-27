@@ -23,5 +23,8 @@
     "react-native-screens": "~4.31.0",
     "react-native-svg": "15.16.0"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "@expo/ngrok": "^4.1.3"
+  }
 }
