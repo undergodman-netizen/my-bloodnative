@@ -1,5 +1,0 @@
-Package {
-    name: "fuzzy"
-    src: "."
-    caps: []
-}

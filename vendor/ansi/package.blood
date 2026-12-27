@@ -1,5 +1,0 @@
-Package {
-    name: "ansi"
-    src: "."
-    caps: []
-}

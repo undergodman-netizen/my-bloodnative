@@ -1,6 +1,0 @@
-Package {
-    name: "md"
-    deps: [Dep { name: "ansi" }, Dep { name: "html" }]
-    src: "."
-    caps: []
-}

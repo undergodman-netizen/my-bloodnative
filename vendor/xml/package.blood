@@ -1,5 +1,0 @@
-Package {
-    name: "xml"
-    src: "."
-    caps: []
-}

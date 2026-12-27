@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "my-app",
-    "slug": "my-app",
+    "name": "Blood Motion",
+    "slug": "blood-motion",
     "version": "1.0.0",
-    "scheme": "myapp",
+    "scheme": "bloodmotion",
     "platforms": [
       "ios",
       "android"

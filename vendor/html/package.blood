@@ -1,5 +1,0 @@
-Package {
-    name: "html"
-    src: "."
-    caps: []
-}

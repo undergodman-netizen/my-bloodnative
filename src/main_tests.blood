@@ -1,111 +1,34 @@
 namespace app
 
-fn test_item(id: u64, name: str, kind: FileKind) -> FileItem {
-    FileItem { id, name, uri: "file:///tmp/${name}", mime: "", size: 10, kind, opened: 0 }
+test "home shows the native motion demo" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    assert t.has("screen/content/hero/hero_top/orbit/core")
+    assert t.has("screen/content/components/component_code")
+    assert t.text("screen/content/hero/hero_footer/heartbeat_copy/heartbeat_value") == "0"
 }
 
-test "kind_for classifies all file families" {
-    assert kind_for("photo.JPG", "") == .Image
-    assert kind_for("shot.png", "") == .Image
-    assert kind_for("clip.mp4", "") == .Video
-    assert kind_for("song.mp3", "") == .Audio
-    assert kind_for("paper.pdf", "") == .Pdf
-    assert kind_for("notes.md", "") == .Md
-    assert kind_for("data.csv", "") == .Csv
-    assert kind_for("index.html", "") == .Html
-    assert kind_for("pack.zip", "") == .Archive
-    assert kind_for("deck.docx", "") == .Office
-    assert kind_for("main.swift", "") == .Code
-    assert kind_for("script.py", "") == .Code
-    assert kind_for("readme.txt", "") == .Text
-    assert kind_for("blob.xyzq", "") == .Other
-    assert kind_for("noextension", "image/png") == .Image
-    assert kind_for("LICENSE", "") == .Other
+test "pulse and pause controls update state" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.tap("screen/content/hero/hero_footer/pulse")
+    assert t.app.state.beats == 1
+    t.flip("screen/content/controls/controls_heading/motion_switch", false)
+    assert !t.app.state.playing
+    t.wait(2400.0)
+    assert t.app.state.beats == 1
 }
 
-test "formatting helpers" {
-    assert fmt_size(0) == "0 B"
-    assert fmt_size(512) == "512 B"
-    assert fmt_size(2048) == "2 KB"
-    assert fmt_size(3145728) == "3 MB"
-    assert fmt_clock(0) == "0:00"
-    assert fmt_clock(65) == "1:05"
-    assert fmt_clock(600) == "10:00"
-    assert fmt_rel(5000, 0) == "Sample"
-    assert fmt_rel(61000, 1000) == "1m ago"
-    assert fmt_rel(2000, 1000) == "just now"
-    assert badge_text(0) == ""
-    assert badge_text(7) == "7"
-    assert badge_text(250) == "99+"
-    assert strip_file_prefix("file:///tmp/a.txt") == "/tmp/a.txt"
-    assert strip_file_prefix("https://x.test/a.txt") == "https://x.test/a.txt"
-    assert display_url_name("https://example.com/report.pdf") == "report.pdf"
-    assert count_lines("") == 0
-    assert count_lines("a\nb\nc") == 3
-    assert kind_label(.Pdf) == "PDF"
-    assert kind_label(.Csv) == "CSV"
+test "bottom navigation changes pages" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.tap("screen/navigation/activity")
+    assert t.app.state.page is .Activity
+    assert t.has("screen/content/activity_card/activity_value")
+    t.tap("screen/navigation/about")
+    assert t.app.state.page is .About
+    assert t.has("screen/content/about_card/about_footer")
 }
 
-test "csv parsing and code lexing" {
-    let rows = parse_csv("name,age\nAda,36")
-    assert rows.len() == 2
-    assert rows[0][0] == "name"
-    assert rows[0][1] == "age"
-    assert rows[1][0] == "Ada"
-    let quoted = parse_csv("\"x,y\",2")
-    assert quoted[0][0] == "x,y"
-    assert quoted[0][1] == "2"
-    let runs = lex_colors("let total = 42", "swift", false)
-    assert runs.len() > 0
-    assert runs[0].0 == "let"
-}
-
-test "library filtering and fuzzy search" {
-    let s = State { files: [test_item(1, "Photo.png", .Image), test_item(2, "song.mp3", .Audio), test_item(3, "photo-backup.png", .Image)], loading_recents: false, query: "photo" }
-    let ids = visible_ids(s)
-    assert ids.len() == 2
-    assert ids[0] == 1
-    assert ids[1] == 3
-    assert fuzzy_ok("sng", "song.mp3")
-    assert !fuzzy_ok("xyz", "song.mp3")
-    assert fuzzy_ok("", "anything.mp3")
-    assert matches_filter(.Docs, .Pdf)
-    assert matches_filter(.Docs, .Office)
-    assert !matches_filter(.Docs, .Image)
-    assert matches_filter(.Texts, .Md)
-    assert !matches_filter(.Archives, .Text)
-}
-
-test "viewer reads text files through the bridge" {
-    let item = FileItem { id: 7, name: "notes.txt", uri: "file:///tmp/notes.txt", mime: "text/plain", size: 5, kind: .Text, opened: 0 }
-    let t = native.Test.open<State, Msg>(State { files: [item], loading_recents: false, open_id: 7 }, draw, on)
-    assert t.has("tabs")
-    t.reply("files", 200, "{\"text\":\"hello\",\"size\":5}")
-    assert t.app.state.text_body == "hello"
-    assert t.app.state.text_size == 5
-}
-
-test "viewer lists archive entries through the bridge" {
-    let item = FileItem { id: 9, name: "pack.zip", uri: "file:///tmp/pack.zip", mime: "application/zip", size: 99, kind: .Archive, opened: 0 }
-    let t = native.Test.open<State, Msg>(State { files: [item], loading_recents: false, open_id: 9 }, draw, on)
-    t.reply("files", 200, "{\"entries\":[{\"name\":\"a.txt\",\"size\":12},{\"name\":\"b.png\",\"size\":34}]}")
-    assert t.app.state.zip_entries.len() == 2
-    assert t.app.state.zip_entries[0].name == "a.txt"
-    assert t.app.state.zip_entries[1].size == 34
-}
-
-test "incoming links land in the library" {
-    let t = native.Test.open<State, Msg>(State { files: [], loading_recents: false }, draw, on)
-    t.open_link("https://example.com/report.pdf")
-    assert t.app.state.files.len() == 1
-    assert t.app.state.files[0].kind == .Pdf
-    assert t.app.state.files[0].name == "report.pdf"
-}
-
-test "library renders empty and populated states" {
-    let empty = native.Test.open<State, Msg>(State { files: [], loading_recents: false }, draw, on)
-    assert empty.has("tabs")
-    let full = native.Test.open<State, Msg>(State { files: [test_item(1, "a.png", .Image)], loading_recents: false }, draw, on)
-    assert full.has("tabs")
-    assert full.app.state.files.len() == 1
+test "dark mode changes the page" {
+    let light = native.Test.open<State, Msg>(State {}, draw, on)
+    let dark = native.Test.open_in<State, Msg>(State {}, native.Env { dark: true }, draw, on)
+    assert light.prop("screen", "backgroundColor") != dark.prop("screen", "backgroundColor")
 }
