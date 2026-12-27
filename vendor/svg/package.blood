@@ -1,0 +1,6 @@
+Package {
+    name: "svg"
+    deps: [Dep { name: "color" }, Dep { name: "xml" }]
+    src: "."
+    caps: []
+}
