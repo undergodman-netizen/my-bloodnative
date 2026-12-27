@@ -1,197 +1,211 @@
-# Plan: Native Instant File Viewer ("Blood Viewer")
+# Plan v2: Native Instant File Viewer — Blood-first edition
 
-Status: **for approval — no app code changed yet.** Next step after approval:
-Phase 0 spike, then Phase 1 MVP, committed incrementally to this branch.
+Status: **decisions locked, ready for Phase 0 spike on a machine with
+Blood installed** (see §7 environment note). v1 (audit, viewer matrix,
+Expo installs, roadmap) is folded in and revised by the Blood-ecosystem
+research in §2–3.
+
+Locked decisions: **scope = planned MVP** (images/video/audio/PDF/text/
+URL + graceful fallback, recents/search, polished UI) ·
+**platform = Android-first** (iOS-correct code paths via
+`v.env.platform`) · **libraries = Blood-built first, everywhere a
+Blood library genuinely fits** (this revision).
 
 Goal: pick/open *any* file from the phone (or a URL) and preview it
-**instantly, on-device, in a beautiful native UI** — images, video, audio,
-PDF, text/code, web pages — with graceful "open with…" handling for formats
-that have no in-app renderer (Office, archives, unknown binaries).
+**instantly, on-device**, in a beautiful native UI.
 
 ---
 
-## 1. Codebase audit (what exists today)
+## 1. Codebase audit (unchanged from v1)
 
-| Area | Finding |
-|---|---|
-| Stack | **Blood language + Blood Native 0.2.2 + Expo SDK 58 / RN 0.88 / React 19.** App code is `src/*.blood` only — no React components, no JSX, no DOM (`AGENTS.md`). |
-| App code | One screen: `src/main.blood` (74 lines) — a spring/pulse animation demo with `State { pulses, playing }`, `Msg { Pulse, Toggle }`, `on`, `draw`. No navigation, lists, search, files, or persistence yet. |
-| Tests | `src/main_tests.blood` (2 tests, `native.Test` phone-less harness) — good pattern to keep: a test with every change. |
-| Deps (`package.json`) | `blood-native@^0.2.2` (**already the latest npm release**), `expo~58.1.0`, `expo-file-system~58.0.18` (installed, **unused in src**), `expo-haptics`, `expo-splash-screen`, `expo-system-ui`, `react-native-svg`. No picker / video / PDF / webview yet. |
-| Config | `app.json`: slug/name still `my-app`, scheme `myapp`, ids `com.example.myapp` (must change before publishing), plugins `blood-native` + splash. `metro.config.js` already wired via `withBloodNative`. |
-| Assets | 6 unused template PNGs (icon/splash, light+dark). No tab icons yet — Android tabs need a PNG per tab in `assets/`. |
-| Scripts | `npm start` (Expo), `npm test`, `npm run web` (port 4800 browser preview), `npm run doctor`. README's Expo-Go tunnel workflow works for today's demo, but **will not work once new native modules are added** (needs a dev/own build — see §5). |
-| Repo hygiene | Single commit, clean tree, `AGENTS.md` is the dev contract (State/Msg/on/draw, keyed views, `draw` is pure, work declared in `draw`). Any implementation must follow it. |
+Blood + Blood Native **0.2.2** (latest npm) + Expo SDK 58/RN 0.88.
+App code is `src/*.blood` only (`src/main.blood`, 74-line animation
+demo; `src/main_tests.blood`, 2 tests). No picker/video/PDF/deps beyond
+the template; `expo-file-system` installed but unused; ids still
+`com.example.myapp`. `AGENTS.md` is the dev contract
+(State/Msg/on/draw, keyed views, pure `draw`). Baseline in sandbox:
+`npm ci` ✅ (13s) · `npm test` ❌ here — Blood compiler not installable
+in this sandbox (§7); runs on the dev machine.
 
-**Strengths to reuse:** real native views via Fabric (no WebView UI), built-in
-springs (`native.BOUNCY/SNAPPY/SMOOTH`), native stack screens + tab bar,
-virtualised `v.list`/`v.feed`, `v.image` (remote/`asset:`/`file://`),
-`v.svg` icons, dark-mode env, haptics, `cmds.save`/`v.load` persistence,
-`cmds.share`/`open_url`/`copy_text`, and the `v.native(...)` bridge for
-other libraries' native views + `v.call(module, method, jsonArgs)` bridge
-for any installed Expo module. That is everything a file viewer needs as
-the *shell* — the work is the file plumbing + renderers + design.
+## 2. Blood ecosystem research (Dec 2026, verified by cloning/inspecting)
 
-**About "install a UI library":** React UI kits cannot be dropped in —
-there is no React render path to host them. Blood Native *is* the UI
-framework; screens are composed from its views/styles, and third-party
-capabilities are reached only through `v.native` (views: video, PDF,
-web) and `v.call` (modules: picker, file-system, sharing). So we will
-**not** install Tamagui/NativePaper/etc.; instead we build a small
-Blood design system (shared `Style` consts like the demo's `BUTTON`)
-and install capability libraries only (§4–5).
+There are **three mutually incompatible renderers** in the Blood world.
+A component library only works inside a framework that shares its
+renderer — this drives every decision below.
 
-## 2. Product shape
-
-**Instant** = no upload, no account, no waiting: tap → system picker →
-preview opens in <1s for typical files; everything stays on-device.
-
-Entry points (MVP): big "Open a file" CTA (system document picker,
-multi-select, `*/*`), "Photos" (image picker), "Camera" (capture → view),
-paste/open-by-URL field. Later: incoming share-intent + deep links
-(`v.on_link` is already supported), `npm run web` drag-&-drop.
-
-Screens (all native, spring-animated):
-
-1. **Library (home)** — hero card ("Open anything. Instantly."), recent
-   files (persisted), search field, category chips
-   (All · Images · Video · Audio · Docs · Text), list/grid toggle,
-   pull-to-refresh. Thumbnails: real images via `v.image`, colour-coded
-   type badges for the rest.
-2. **Viewer (full-screen push)** — per-type renderer (§3) inside custom
-   chrome: filename, type/size meta, floating glass toolbar (share,
-   open-externally, copy path, delete from recents), zoom/fit toggle for
-   images, play/pause for media, page count for PDF.
-3. **Open URL (sheet)** — URL field + Go; loads in the web viewer; also
-   accepts direct links to pdf/image/text files.
-4. **Fallback card** — for unsupported types: icon, name, size, MIME,
-   "Open with…" (system/share sheet) + Share. Never a dead end.
-
-Design language: keep the demo's identity — blood red `#D62345` → coral
-`#FF725E` gradients, warm paper `#F8F4F3` / dark `#100B0C`, ink text,
-rounded cards (14–20pt), soft shadows, uppercase micro-labels
-(11–12pt, letter-spaced). Category accent colours: Images = violet,
-Video = red, Audio = amber, PDF/Docs = blue, Text/Code = green,
-Archive/Unknown = grey. Motion: `press_scale` on cards/buttons,
-`native.SNAPPY` screen/toolbar transitions, `BOUNCY` hero pulse (reuse
-the demo stage, shrunk, as the empty-home hero), haptics on
-pick/open. Full dark-mode parity via `v.env.dark`; SF Symbols on iOS +
-PNG icons on Android for tabs/toolbars (`v.icon`/`v.svg` tints one PNG
-three ways).
-
-## 3. File-type matrix (renderer per type)
-
-| Type | MVP renderer | Bridge | Notes |
+| World | Renderer / draw type | Phone? | Key projects |
 |---|---|---|---|
-| Images jpg/png/gif/webp/heic/svg | `v.image` native view, contain⇄cover toggle, swipe between recents | built-in | SVG files: `v.image` too; pinch-zoom is Phase 2 (needs gesture native view). |
-| Video mp4/mov/m4v/webm | `expo-video` via `v.native("clip", "ExpoVideo.VideoView" / "ExpoVideo.SurfaceVideoView", …)` + `v.prop_object("player", "ExpoVideo", "VideoPlayer", …)`; play/pause/fullscreen via `cmds.view_call` | `v.native` + `v.prop_object` | View name is platform-split in SDK 58 — branch on `v.env.platform`. Documented pattern in Blood Native guide. |
-| Audio mp3/m4a/wav/ogg | `expo-audio` player via a small JS shim module (`services.add`), custom Blood UI (animated bars, seek) | `v.call("audio", …)` | Spike decides `expo-audio` (SDK 58 successor) vs `expo-av`. |
-| PDF | `react-native-pdf` via `v.native` (Fabric component `RNPDFPdfView`, source via `v.prop_object`), page/`onLoadComplete` events → page counter | `v.native` | Most proven option; pulls `react-native-blob-util`. Fallback: `expo-document-viewer` (PDFKit/androidx.pdf, search+outline, but pre-alpha/tiny) or WebView (Android can't render PDF — last resort). Decide in Phase 0 spike. |
-| Text/code/json/log/md/csv | Read via `expo-file-system` through `v.call`/shim (capped, e.g. first 512 KB), monospace scroll view, line numbers, `.md` lite-render (headers/bold/code) | `v.call` | CSV also gets a simple table view. Sets `selectable: true` for copy. |
-| HTML / any URL | `@expo/dom-webview` via `v.native` (guide-blessed name `ExpoDomWebViewModule`) | `v.native` | Local `.html` files: serve via `file://` where platform allows, else fallback-open. |
-| Office docx/xlsx/pptx, RTF | **"Open with…" fallback** (system viewer via share/intent) in MVP | `v.call` shim (`expo-sharing`) | No faithful free native renderer; `expo-document-viewer` converts docx/xlsx → paged PDF on-device — Phase 2 candidate after spike. No Office-online-viewer (privacy/offline). |
-| Archives zip/tar, unknown/binary | Fallback card (+ Phase 2: JSZip list-contents via shim) | `v.call` shim | Never crash on weird files; show size/MIME + open/share. |
+| **A. blood-native** (this repo) | React Native Fabric via Expo; `native.View<Msg>`, `native.Style`; hot reload; `v.native`/`v.call` bridges to Expo modules | ✅ iOS+Android+web preview | `erkamyaman/blood-native` 0.2.2 (Blood 0.0.23) |
+| **B. Official `ui`** (Anomaly `pkg/ui`) | GPU canvas windows; `ui.View<Msg>`, `ui.Box`; FFI host (`allow_ffi`) | Desktop+web first; `pkg/ui/android` + `pkg/ui/ios` hosts exist but component libs target desktop/web | `anomalyco/blood` `pkg/ui`; libraries below |
+| **C. Pure-Blood phone frameworks** | Own drawing or direct UIKit/JNI; no JS at all | ✅ phones, no Expo | `bone-native`, `venule` (below) |
 
-Classification is pure Blood: extension + MIME (from the picker asset)
-→ `Kind` enum; unknown ⇒ fallback. Pure = unit-testable without a phone.
+### 2.1 UI component libraries you asked about (all World B — port, don't depend)
 
-## 4. Libraries to install (Expo SDK 58-aligned)
+| Library | What it is | Renderer | Verdict for this app |
+|---|---|---|---|
+| **withden/blood-ui** ("BloodUI") | MIT, ★12, Blood 0.0.23 registry (shadcn-style, agent-first copy-in): Theme(zinc tokens), Spacing(4pt), Radius, Typography(Geist), Box, Button, Card, Badge, Sheet, Dialog, Accordion, Divider, Switch, Toast, Icon(Lucide 24×24) | `ui.View` (deps `ui`, `ui.web`, FFI) | **Port the recipes** into `src/ui/*` on `native.*` — its registry is explicitly designed for copy-and-adapt. MIT ✅ |
+| **Porabuild/BloodHeroUI** | ★77, v0.1.6: 74 typed controls, 245 Lucide icons, shared themes; adapters: desktop/web/terminal only | `ui.View` (`hero.*`, deps `ui`,`ui.app`) | **Port patterns + icon set**; richest control catalogue to mine (inputs, overlays, data display) |
+| **dazacode/bloodcn** | MIT, ★10: shadcn/ui port — 61 components, 8 themes ×light/dark, pinned Blood 0.0.23, headless tests | `ui.View` (deps `ui`) | **Port patterns**: Sidebar, Command(→file search), DataTable(→CSV/files), Carousel(→image gallery), Dialog/Sheet/Toast |
+| **Mail-0/BloodUI** (different project, same name) | ★140: GPUI (Zed's UI) replicated in Blood; headless runtime + desktop GPU hosts, C ABI/Rust compat crate; license listed "Other" | own GPUI-style runtime | **Reference only** (layout/test ideas). Desktop/headless, unclear license — do not copy code |
+| **devagrawal09/clots** | ★27: ReactiveScript→Blood generator on official `ui`, **macOS only** | `ui.View` | Skip |
 
-Install with `npx expo install …` so versions match SDK 58 exactly.
-Current registry latests already align:
+➡️ None of these can be a `package.blood` dependency here: they draw
+`ui.View`, we draw `native.View`. What transfers 1:1 is **design**:
+tokens (zinc/Geist/4pt spacing/radii), component recipes, Lucide icon
+paths, light/dark theme structure. We rebuild them as Blood-original
+components in `src/ui/` using `native.Style` + `v.svg`/`v.icon` —
+same copy-adapt spirit as withden's registry, MIT-attributed.
 
-| Package | Version* | Why |
+### 2.2 Alternative phone frameworks (World C — switching cost, not libs)
+
+| Framework | Highlights | Gaps for a file viewer |
 |---|---|---|
-| `expo-document-picker` | ~58.0.5 | System picker, `*/*`, multiple, `copyToCacheDirectory: true` (turns Android `content://` into a readable file). No broad storage permission needed. |
-| `expo-image-picker` | ~58.0.10 | Photo library + camera capture entry points. |
-| `expo-video` | ~58.0.14 | Native video view + player object for `v.native`. |
-| `expo-audio` | ~58.0.12 | Audio playback (fallback: `expo-av` 16.x). |
-| `react-native-pdf` + `react-native-blob-util` | 7.0.5 / ≥0.13.7 | PDF renderer (pending spike, §3). |
-| `@expo/dom-webview` | ~58.0.2 | URL/HTML viewer, per Blood Native guide table. |
-| `expo-sharing` | ~58.0.25 | "Open with…/Share" for fallback types. |
-| `expo-clipboard` | ~58.0.4 | Makes `cmds.copy_text` work (host warns without it). |
-| `expo-file-system` | already ~58.0.18 | File size/text reads; may move to new `File`/`Paths` API in spike. |
-| Phase 2 maybe: `expo-media-library`, `expo-share-intent`, `jszip` (JS shim only) | — | Device gallery, share-in entry, archive listing. |
+| **tuancookiez-hub/bone-native** (MIT, ★74) | Pure Blood: ObjC→UIKit, JNI→Android views; real iOS picker (`UIDocumentPicker`, PHPicker, camera), Android `GET_CONTENT`/`OPEN_DOCUMENT`, Android WebView + MediaPlayer/TextureView frames, images, TestFlight-proven on a real iPhone; API deliberately mirrors blood-native (`bone.View`) | **No PDF** (no PdfRenderer); Android arm64-only, emulator-only so far; iOS needs a Mac; no hot reload; switching = new skeleton + hand-written bridges |
+| **samar-58/venule** (MIT, npm, v0.0.5) | Own Metal/Vulkan UI, `venule dev` reload, `Phone.pick_file/share_file`, camera, maps, web+video, sound, SQLite; ~2MB Android | Missing: SVG, animated GIF, selectable text, **PDF**; no reload on real iPhone; own-drawn (non-native) views |
+| **vein** (atresnjo) | Real UIKit/AppKit views | iPhone/Mac only — no Android |
+| Official `ui` + `ui.android`/`ui.ios` | GPU canvas on Android/iOS exists (`pkg/ui/android`, `pkg/ui/ios`) | Desktop-first maturity; picker/PDF/video/webview would be hand-built FFI bridges |
 
-\* Exact pins resolved by `expo install` at implementation time.
+➡️ **Recommendation: stay on blood-native (World A)** — it's this repo,
+it hot-reloads, its Expo bridges give picker/PDF/video *now*, and
+World-C switches trade those away for unbuilt PDF bridges. Revisit
+only if "zero JavaScript" becomes a hard requirement (then venule is
+the closest fit, bone-native the purest). `vein`/`bloodcell`: skip.
 
-**JS shim (`index.js`):** Blood calls modules by name
-(`v.call(key, "ModuleName", "method", "[]")`). Expo *function* libraries
-(document-picker, sharing…) are awkward to call raw, so — as the guide
-recommends — add a thin shim: `services.add('files', { pick, text, share,
-open, info })` normalising results to plain JSON Blood can decode, with
-lazy `require` inside functions so the browser preview still runs.
-`package.json#main` then points at `index.js`, which imports
-`blood-native/entry`. Verify hot-reload + `npm run web` in the spike.
+### 2.3 Pure-Blood logic packages (Anomaly official `pkg/*`, `caps: []`)
 
-**Build implication (important):** new *native* modules are not in
-Expo Go. After installing, the app needs a development/own build
-(`npx expo run:android` / `run:ios`, or EAS). `npm start` + Expo Go
-remains fine for Blood-only UI iterations. `app.json` gains the new
-plugins (document-picker, image-picker, video…) and permission strings
-(camera/photos usage descriptions *only* if those entry points ship).
+Host-agnostic Blood code — the libraries we **can** genuinely use
+inside this app, each gated by a compile spike (§6 Phase 0). All MIT
+(anomalyco/blood), fetched matching Blood 0.0.23 via `blood pkg add`.
 
-## 5. Architecture (Blood, per `AGENTS.md` rules)
+| Package | Use in viewer | Notes |
+|---|---|---|
+| `csv` | CSV/TSV → table view | Pure, no deps |
+| `md` (+`ansi`,`html`) | Markdown/GFM parsing for `.md` preview | Pure; renders HTML/ANSI — spike its block API, else map blocks ourselves |
+| `pdf` | PDF page-tree/metadata + **raw text extraction** (search/text-preview fallback, esp. web) | Pure-Blood PDF 1.4–1.7 reader; **not a renderer** |
+| `zip`, `tar` | Archive listing (+entry sizes) without JSZip | Pure bounded codecs; decompression via `std.compress` |
+| `syntax` | Code highlighting (13 languages, zero-alloc lexer) | Token colours → `v.rich` spans |
+| `fuzzy` | Recents search ranking (Smith-Waterman scorer) | Zero-alloc warm matcher |
+| `image` | Probe dimensions/format; thumbnail prep | Pure decode/resize — spike perf; default to native `v.image` |
+| `svg` (+`xml`,`color`) | Parse SVG path data for `v.svg` icons/previews | Phase 2 |
+| `html`, `xml` | Entity/URL handling; OOXML (`docx/xlsx`) XML text skim | Phase 2 |
+| `regex`, `diff` | Find-in-text; text-diff viewer | Phase 2 |
+| `motion`, `color` | Optional helpers | blood-native springs already built-in; low priority |
 
-Files in `src/` share namespace `app`; split by concern, keep
-`draw` pure, declare all async work in `draw` guarded by state:
+Excluded: `monikalnbo/blood-kit` et al. community kits — APACHENC-1.0
+(source-available, *not* OSI open source) + `caps`-heavy; incompatible
+with this MIT repo's licensing. `bloody-mrkdwn` (CommonMark parser) is
+the backup if official `md`'s API doesn't fit.
+
+**Integration mechanism (spike-proven in Phase 0):** `blood pkg add
+<name>` → deps land as workspace/path deps resolvable by the
+blood-native host project (`tools/project.mjs` generates
+`workspace.blood`; toolchain pinned 0.0.23). Fallback if the harness
+rejects `.Blood` deps: vendor the package source under
+`src/vendor/<pkg>/` as a `.Path` dep (safe: `caps: []`, no FFI —
+`diff` is the exception, it declares FFI symbols, so it's spike-last).
+
+## 3. File-type matrix (revised: Blood logic + native rendering)
+
+| Type | Logic (Blood pkg) | Rendering |
+|---|---|---|
+| Images | `image` pkg probe (spike) | `v.image` native; contain⇄cover; gallery swipe |
+| Video | — | `expo-video` via `v.native` + player object |
+| Audio | — (no Blood phone player; official `audio` is synthesis) | `expo-audio` via JS shim, custom Blood player UI |
+| PDF | **`pdf` pkg**: pages/metadata/text extraction | `react-native-pdf` via `v.native` (spike; no Blood phone PDF renderer exists in any world — bone has no PdfRenderer) |
+| Text/code | `syntax` lexer; `regex` find (Ph2) | Monospace scroll, `v.rich` coloured spans, line numbers |
+| Markdown | `md` pkg | Block-mapped native text (headings/bold/code/lists) |
+| CSV/TSV | `csv` pkg | Native table (sticky header row, virtualised) |
+| HTML/URL | `html` pkg (entities/urls) | `@expo/dom-webview` via `v.native` |
+| zip/tar | `zip`/`tar` pkgs: entry list | Native list; tap entry → open extracted/preview where possible (Ph2) |
+| Office/unknown | `xml` pkg skim (Ph2) | Fallback card: meta + Open-with/Share (`expo-sharing` shim) |
+
+Expo capability installs (SDK 58, unchanged from v1):
+`expo-document-picker`, `expo-image-picker`, `expo-video`,
+`expo-audio`, `react-native-pdf`, `@expo/dom-webview`,
+`expo-sharing`, `expo-clipboard` (+ thin `services.add('files',…)`
+shim in `index.js`). New native modules ⇒ **dev build required**
+(Expo Go only covers Blood-only iterations).
+
+## 4. UI system (ported Blood design systems → native views)
+
+New `src/ui/` component layer, recipes adapted from withden/BloodUI +
+BloodHeroUI + bloodcn (MIT attribution kept), drawn with
+`native.Style`/`v.svg`:
+
+- **Tokens** (`theme.blood`): semantic colours (light/dark via
+  `v.env.dark`), 4pt spacing scale, radius scale, type scale —
+  brand-tinted: blood red `#D62345`→coral `#FF725E` gradients on
+  withden-style zinc neutrals; category accents per type.
+- **Components**: `Button` (primary/ghost/destructive, press_scale),
+  `Card`, `Badge` (type pills), `Sheet` (open-URL/actions — or native
+  `v.screen` sheet), `Dialog` (confirm delete), `Toast` (saved/opened),
+  `Switch` (grid⇄list), `Divider`, `Icon` (Lucide paths via `v.svg`,
+  tinted per state — from BloodHeroUI's 245-icon set), `SearchField`
+  (native field + fuzzy ranking), `DataTable` (CSV), `Carousel`
+  (image gallery), `Sidebar`-style filter rail on wide screens.
+- **Motion**: native springs (SNAPPY/BOUNCY), haptics, reuse demo's
+  pulse stage as the empty-library hero.
+- **Screens**: Library home → full-screen Viewer (glass toolbar,
+  per-kind chrome) → Open-URL sheet → fallback card (§3).
+
+## 5. Architecture
 
 ```
-src/main.blood        State, Msg, on, draw (+ init/load recents)
-src/model.blood       FileKind, FileItem {name, uri, mime, size, kind, opened_at}
-                      classify(), fmt_size(), search/filter/sort (pure, tested)
-src/theme.blood       colours, shared Style consts, category accents
-src/home.blood        hero, search field, chips, recents list/grid (v.list/v.feed)
-src/viewer.blood      viewer screen chrome + per-kind bodies (image/video/…)
-src/fallback.blood    unsupported-type card (open/share actions)
-index.js              services.add('files', …) shim (picker/fs/sharing/audio)
+src/main.blood      State, Msg, on, draw, init (load recents)
+src/model.blood     FileKind/FileItem, classify(), fmt_size()
+src/theme.blood     tokens (ported) + category accents
+src/ui/*.blood      Button/Card/Badge/Sheet/Toast/Icon/SearchField…
+src/home.blood      hero, search (fuzzy pkg), chips, recents list/feed
+src/viewer.blood    chrome + per-kind bodies (image/video/audio/pdf/text…)
+src/render/*.blood  csv table (csv pkg), md blocks (md pkg),
+                    code view (syntax pkg), pdf text (pdf pkg), archives (zip/tar)
+index.js            services.add('files', …) shim: picker/fs/share/audio
+package.blood deps  native (Path) + anomaly pkgs (csv, md, pdf, zip,
+                    tar, syntax, fuzzy, image, html, xml, …) — spike-gated
 ```
 
-State sketch: `place` (tab/screen), `files: Vec<FileItem>` (recents,
-persisted via `cmds.save("recents", std.json.encode(..))` +
-`v.load` on start), `query`, `filter`, `open: ?FileItem`, viewer flags
-(`zoom_cover`, `playing`, `pdf_page/pdf_pages`, `text_body`, `busy`,
-`error`). `Msg` mirrors every user/system event incl. picker/audio/
-pdf replies. Lists use stable per-file keys (`"${file.id}"`), rows
-virtualised with `v.list` (fixed height) / `v.feed` (variable).
-
-**Tests** (Blood `native.Test`, no phone): classification table,
-search/filter/sort, picker-reply → recents + open viewer, image
-zoom toggle, video `view_event` play state, PDF load → page label,
-text viewer shows capped body, fallback for `.docx`/`.zip`, dark mode.
-Mock module replies with `t.reply("files", 200, json)`.
+Recents persist via `cmds.save`/`v.load` (JSON). Lists virtualised
+(`v.list`/`v.feed`) with stable per-file keys. Tests per `AGENTS.md`:
+classification, search/filter, picker-reply→open, per-viewer states,
+CSV/MD/syntax rendering against pkg outputs, fallback kinds.
 
 ## 6. Roadmap
 
-- **Phase 0 — Spike (½ day):** `npm ci && npm test` baseline; `expo
-  install` the §4 set; dev-build Android (+ iOS if available); prove
-  each bridge in a throwaway screen: picker → uri, `ExpoVideo` view +
-  player, `RNPDFPdfView` props/source, dom-webview, audio shim,
-  `index.js` entry + web preview still boots. **PDF go/no-go here.**
-- **Phase 1 — MVP:** Library home + recents/search/filter, picker +
-  photos + camera entry, viewers for image/video/audio/PDF/text,
-  URL sheet, fallback open/share, dark mode, tests green,
-  `blood check` clean. Rename app (name/slug/scheme/ids) + tab icons.
-- **Phase 2 — Depth:** media-library browse, share-intent/deep-link
-  entry, PDF search/outline (if `expo-document-viewer` wins spike),
-  docx/xlsx conversion, zip listing, image pinch-zoom, text find,
-  iPad two-pane layout (`v.env` size).
-- **Phase 3 — Ship:** release builds (`expo run:* --release`/EAS),
-  store icons/splash, README rewrite, privacy note (on-device only).
+- **Phase 0 — Spikes (dev machine w/ Blood 0.0.23 + clang):**
+  0a. Baseline `npm test` green.
+  0b. **Blood-pkg spike**: `blood pkg add csv md pdf zip tar syntax
+  fuzzy image html xml svg` (matching 0.0.23); wire deps; `blood check`
+  + a test exercising csv-parse/syntax-lex/fuzzy-score/pdf-text under
+  the blood-native harness; record per-pkg pass/fail in
+  `docs/SPIKE_RESULTS.md`; vendor any that need it.
+  0c. **UI-port spike**: port withden Theme/Button/Card/Badge + 6 Lucide
+  icons to `native.*`; verify in web preview + test sketch.
+  0d. **Expo-bridge spike**: picker/video/PDF/webview/audio/sharing +
+  `index.js` shim; Android dev build. **PDF go/no-go** (`react-native-pdf`
+  expected; `pdf` pkg text view is the built-in fallback).
+- **Phase 1 — MVP:** Library + recents/search/filter, picker/photos/
+  camera entry, viewers (image/video/audio/PDF/text/code/md/csv),
+  URL sheet, archive listing, fallback open/share, dark mode, tests,
+  app rename + tab icons.
+- **Phase 2:** Media-library browse, share-in/deep links, find-in-text
+  (`regex`), diff viewer, SVG previews (`svg` pkg), OOXML text skim
+  (`xml` pkg), pinch-zoom, iPad two-pane.
+- **Phase 3:** Release builds (EAS/`expo run:*`), store assets, README.
 
-Web preview (`npm run web`): native views show placeholder boxes, so
-web gets image/text/URL-lite behaviour by design; native is the target.
+## 7. Environment & risks
 
-## 7. Risks & open decisions
-
-- Blood Native is early-alpha (0.2.2, Dec 2026); pin to npm 0.2.2 API
-  verified in its `blood/native/*.blood` sources, not git-main docs.
-- `react-native-pdf` on SDK 58/New Architecture must be proven in the
-  spike; `expo-document-viewer` is the documented fallback.
-- Office/zip perfection is out of MVP scope by design (open-with).
-- Large files: cap text reads, never block `draw`; lists virtualised.
-
-**Decisions wanted before Phase 0:** (1) MVP scope as above, or trim/
-extend? (2) PDF: try `react-native-pdf` first (recommended) or go
-straight to `expo-document-viewer`? (3) Priority: Android-only first,
-or iOS+Android parity from day one?
+- ⚠️ **This sandbox cannot compile Blood**: Blood 0.0.23 release assets
+  are unreachable here (host not allow-listed) and no clang is present;
+  `npm test` → "Blood is not installed". Code + tests are written here,
+  verified on the dev machine (commands in §6). Nothing is claimed
+  "working" until `blood check`/`npm test` pass there.
+- Toolchain pin: blood-native 0.2.2 = Blood **0.0.23**; use matching
+  pkg releases, not `dev`-branch APIs (0.0.24/0.0.25 exist — upgrade is
+  a separate, deliberate step).
+- `diff` pkg declares FFI — spike-last; everything else above is
+  `caps: []` pure Blood.
+- Licences: anomalyco pkgs + withden/blood-ui + BloodHeroUI + bloodcn
+  patterns are MIT (keep attribution); Mail-0/BloodUI = "Other" →
+  reference only; blood-kit APACHENC → excluded.
+- Large files: cap text/PDF-text reads; virtualise lists; never block
+  `draw`.
