@@ -1,12 +1,17 @@
 namespace app
 
-test "a tap counts" {
+test "the orbit animates and can be paused" {
     let t = native.Test.open<State, Msg>(State {}, draw, on)
-    assert t.text("page/line/count") == "0"
-    t.tap("page/tap")
-    t.tap("page/tap")
-    assert t.text("page/line/count") == "2"
-    assert t.called("haptics", "play") == "[\"light\"]"
+    assert t.has("page/stage/orbit/core")
+    assert t.text("page/pulse_count/value") == "0"
+    t.wait(900.0)
+    assert t.text("page/pulse_count/value") == "1"
+    t.tap("page/control")
+    t.wait(1800.0)
+    assert t.text("page/pulse_count/value") == "1"
+    t.tap("page/control")
+    t.wait(900.0)
+    assert t.text("page/pulse_count/value") == "2"
 }
 
 test "dark mode changes the page" {

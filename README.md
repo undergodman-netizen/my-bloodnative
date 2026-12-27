@@ -1,6 +1,6 @@
-# My Blood Native app
+# Blood Native Motion
 
-A phone app written in [Blood](https://blood-lang.org) that draws real native views. Made with [Blood Native](https://github.com/erkamyaman/blood-native).
+A small animation demo written in [Blood](https://blood-lang.org) and drawn with [Blood Native](https://github.com/erkamyaman/blood-native). Watch a spring-pulsing core and orbiting accents, pause and resume the motion, and see the heartbeat count update.
 
 ```sh
 npm start          # scan the QR code with Expo Go, or press i or a
@@ -9,7 +9,7 @@ npm run web        # the same app in a browser
 npm run doctor     # checks what this computer needs
 ```
 
-The app is `src/main.blood`. Save it and the phone follows, with its state kept.
+The app is `src/main.blood`. Save it and the phone follows, with its state kept. The animation runs in Expo Go on Android and iOS.
 
 Expo Go is enough while you write the app. To build your own app, with your code compiled for the phone:
 
