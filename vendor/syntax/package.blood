@@ -1,0 +1,5 @@
+Package {
+    name: "syntax"
+    src: "."
+    caps: []
+}

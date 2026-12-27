@@ -1,73 +1,1834 @@
 namespace app
 
-@derive(Eq, std.Json)
-pub struct State {
-    pulses: u64 = 0
-    playing: bool = true
-}
-
-@derive(Eq)
-pub enum Msg { Pulse, Toggle }
-
-pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
-    match move msg {
-        .Pulse => s.pulses += 1
-        .Toggle => {
-            s.playing = !s.playing
-            cmds.haptic(.Light)
-        }
-    }
-}
+// Blood Viewer — a native, instant file viewer for every file type.
+// Written in Blood on Blood Native: real iOS/Android views, springs,
+// drag, tabs, sheets, lists. File logic (classify, search, CSV,
+// Markdown-lite, code colours) is pure Blood in this file; official
+// anomalyco pkg copies live in ../vendor for the Phase-0 swap-in.
 
 const RED: native.Color = native.rgb(0xD62345)
 const CORAL: native.Color = native.rgb(0xFF725E)
-const PAGE: native.Style = native.Style { flex: 1.0, padding_x: 24.0, gap: 12.0 }
+const VIDEO_PATH: str = "tabs/library/nav/viewer/page/stage/clip"
+const WEB_PATH: str = "tabs/library/nav/viewer/page/stage/webview"
+const TEXT_CAP: u64 = 524288
+
+pub fn inkc(dark: bool) -> native.Color { if dark { native.rgb(0xF7F1F1) } else { native.rgb(0x1B1216) } }
+pub fn paperc(dark: bool) -> native.Color { if dark { native.rgb(0x100B0C) } else { native.rgb(0xF7F3F2) } }
+pub fn cardc(dark: bool) -> native.Color { if dark { native.rgb(0x21181B) } else { native.rgb(0xFFFFFF) } }
+pub fn linec(dark: bool) -> native.Color { if dark { native.rgb(0x3A2E33) } else { native.rgb(0xE9E0E1) } }
+
 const EYEBROW: native.Style = native.Style { font_size: 12.0, weight: .Bold, letter_spacing: 1.5 }
-const TITLE: native.Style = native.Style { font_size: 40.0, line_height: 46.0, weight: .Bold, letter_spacing: -1.2 }
-const BODY: native.Style = native.Style { font_size: 16.0, line_height: 23.0 }
+const TITLE: native.Style = native.Style { font_size: 34.0, line_height: 40.0, weight: .Bold, letter_spacing: -0.8 }
+const BODY: native.Style = native.Style { font_size: 15.0, line_height: 22.0 }
 const LABEL: native.Style = native.Style { font_size: 11.0, weight: .Bold, letter_spacing: 1.0 }
-const VALUE: native.Style = native.Style { font_size: 15.0, weight: .Semibold }
-const BUTTON: native.Style = native.Style { padding_y: 16.0, radius: 16.0, background: RED, color: native.WHITE, font_size: 17.0, weight: .Semibold, press_scale: 0.97 }
+const BTN_PRIMARY: native.Style = native.Style { padding_y: 15.0, padding_x: 20.0, radius: 16.0, background: RED, gradient_to: CORAL, gradient_angle: 135.0, color: native.WHITE, font_size: 16.0, weight: .Semibold, text_align: .Center, press_scale: 0.97 }
+const BTN_GHOST_BASE: native.Style = native.Style { padding_y: 13.0, padding_x: 16.0, radius: 14.0, font_size: 15.0, weight: .Semibold, text_align: .Center, press_scale: 0.97 }
 
-pub fn draw(s: State, mut v: native.View<Msg>) {
-    let ink = if v.env.dark { native.rgb(0xF7F1F1) } else { native.rgb(0x16090C) }
-    let paper = if v.env.dark { native.rgb(0x100B0C) } else { native.rgb(0xF8F4F3) }
-    let pulse_to = if s.pulses % 2 == 0 { 1.0 } else { 1.12 }
-    let pulse = v.spring("pulse", pulse_to, native.BOUNCY)
-    let rotation = v.spring("orbit", s.pulses.to_f32() * 52.0, native.SMOOTH)
+@derive(Copy, Eq, std.Json)
+pub enum Place { Library, Open, Settings }
 
-    if s.playing { v.every("heartbeat", 900.0, .Pulse) }
+@derive(Copy, Eq, std.Json)
+pub enum Filter { All, Images, Videos, Audios, Docs, Texts, Archives }
 
-    v.col("page", native.Style { background: paper, padding_top: v.env.top + 20.0, padding_bottom: v.env.bottom + 20.0, ..PAGE }) { v =>
-        v.text("eyebrow", "BLOOD NATIVE  /  MOTION", native.Style { color: RED, ..EYEBROW })
-        v.text("title", "Native motion.\nMade alive.", native.Style { color: ink, ..TITLE })
-        v.text("description", "A tiny state change, spring-animated on real native views.", native.Style { color: ink.fade(0.62), ..BODY })
+@derive(Copy, Eq, std.Json)
+pub enum FileKind { Image, Video, Audio, Pdf, Text, Code, Md, Csv, Html, Archive, Office, Other }
 
-        v.col("stage", native.Style { flex: 1.0, min_height: 220.0, align: .Center, justify: .Center }) { v =>
-            v.col("orbit", native.Style { width: 240.0, height: 240.0, align: .Center, justify: .Center, rotate: rotation }) { v =>
-                v.space("outer_ring", native.Style { position: .Absolute, top: 8.0, left: 8.0, width: 224.0, height: 224.0, radius: 112.0, border_width: 1.0, border_color: RED.fade(0.25), scale: pulse })
-                v.space("inner_ring", native.Style { position: .Absolute, top: 40.0, left: 40.0, width: 160.0, height: 160.0, radius: 80.0, border_width: 1.0, border_color: RED.fade(0.16) })
-                v.space("satellite", native.Style { position: .Absolute, top: 13.0, left: 111.0, width: 18.0, height: 18.0, radius: 9.0, background: CORAL, scale: pulse })
-                v.space("satellite_two", native.Style { position: .Absolute, bottom: 36.0, right: 28.0, width: 12.0, height: 12.0, radius: 6.0, background: RED.fade(0.7) })
-                v.space("core", native.Style { width: 104.0, height: 104.0, radius: 52.0, background: RED, gradient_to: CORAL, gradient_angle: 135.0, shadow_y: 12.0, shadow_blur: 32.0, shadow_color: RED.fade(0.45), scale: pulse })
-            }
-        }
+@derive(Eq, std.Json)
+pub struct FileItem {
+    pub id: u64 = 0
+    pub name: str = ""
+    pub uri: str = ""
+    pub mime: str = ""
+    pub size: u64 = 0
+    pub kind: FileKind = .Other
+    pub opened: u64 = 0
+}
 
-        v.row("metrics", native.Style { gap: 12.0 }) { v =>
-            v.col("spring_metric", native.Style { flex: 1.0, padding: 14.0, gap: 5.0, radius: 14.0, background: ink.fade(0.05) }) { v =>
-                v.text("label", "SPRING", native.Style { color: RED, ..LABEL })
-                v.text("value", "Bouncy", native.Style { color: ink, ..VALUE })
-            }
-            v.col("view_metric", native.Style { flex: 1.0, padding: 14.0, gap: 5.0, radius: 14.0, background: ink.fade(0.05) }) { v =>
-                v.text("label", "RENDERER", native.Style { color: RED, ..LABEL })
-                v.text("value", "Native views", native.Style { color: ink, ..VALUE })
-            }
-        }
+@derive(Eq, std.Json)
+pub struct ZipEntry {
+    pub name: str = ""
+    pub size: u64 = 0
+}
 
-        v.row("pulse_count", native.Style { align: .Center, justify: .Between, padding_y: 4.0 }) { v =>
-            v.text("label", "HEARTBEATS", native.Style { color: ink.fade(0.55), ..LABEL })
-            v.text("value", "${s.pulses}", native.Style { color: ink, font_size: 15.0, weight: .Bold, tabular: true })
-        }
-        v.button("control", if s.playing { "Pause motion" } else { "Play motion" }, .Toggle, BUTTON)
+@derive(Eq, std.Json)
+pub struct State {
+    place: Place = .Library
+    files: Vec<FileItem> = []
+    query: str = ""
+    filter: Filter = .All
+    grid: bool = false
+    open_id: u64 = 0
+    picking: bool = false
+    pick_method: str = "pickDocument"
+    busy: bool = false
+    loading_recents: bool = true
+    error: str = ""
+    toast: str = ""
+    toast_id: u64 = 0
+    beat: u64 = 0
+    url_sheet: bool = false
+    url_text: str = ""
+    actions_id: u64 = 0
+    share_uri: str = ""
+    share_name: str = ""
+    zoom_cover: bool = false
+    img_hand: native.Hand = native.Hand {}
+    video_ready: bool = false
+    video_playing: bool = false
+    video_muted: bool = false
+    audio_playing: bool = false
+    audio_pos: u64 = 0
+    audio_dur: u64 = 0
+    audio_query: bool = false
+    pdf_page: u64 = 0
+    pdf_pages: u64 = 0
+    pdf_error: str = ""
+    pdf_try: u64 = 0
+    text_for: u64 = 0
+    text_body: str = ""
+    text_size: u64 = 0
+    zip_for: u64 = 0
+    zip_entries: Vec<ZipEntry> = []
+    haptics_on: bool = true
+    demo_wild: bool = false
+}
+
+@derive(Eq)
+pub enum Msg {
+    Beat,
+    Show(Place),
+    Query(str),
+    ClearQuery,
+    SetFilter(Filter),
+    SetGrid(bool),
+    OpenFile(u64),
+    CloseViewer,
+    PickDocs,
+    PickPhotos,
+    PickCamera,
+    Picked(bool, str),
+    RecentsLoaded(bool, str),
+    SaveRecents,
+    PullRefresh,
+    TextLoaded(bool, str),
+    ZipLoaded(bool, str),
+    ShareDone(bool, str),
+    AudioState(bool, str),
+    AudioTick,
+    AudioToggle,
+    AudioBack10,
+    AudioFwd10,
+    AudioStop,
+    ImgPan(f32, f32, bool),
+    SetZoom(bool),
+    VidReady,
+    VidToggle,
+    VidFullscreen,
+    VidMuteToggle,
+    WebReload,
+    PdfChanged(str),
+    PdfRetry,
+    AskRemove(u64),
+    RemoveYes(u64),
+    ClearAllAsk,
+    ClearAllYes,
+    OpenActions(u64),
+    CloseActions,
+    ActOpen,
+    ActShare,
+    ActCopy,
+    ActExternal,
+    ActRemove,
+    OpenUrlSheet,
+    CloseUrlSheet,
+    UrlText(str),
+    GoUrl,
+    SampleUrl(str),
+    CopyUri(u64),
+    ShareUri(u64),
+    ExternalUri(u64),
+    ClearToast(u64),
+    DismissError,
+    RetryText,
+    SetHaptics(bool),
+    DemoWild(bool),
+    Link(str),
+    Noop,
+}
+
+@derive(std.Json)
+struct PickAsset { uri: str = "", name: str = "", size: u64 = 0, mimeType: str = "" }
+@derive(std.Json)
+struct PickReply { canceled: bool = true, assets: Vec<PickAsset> = [] }
+@derive(std.Json)
+struct TextReply { text: str = "", size: u64 = 0 }
+@derive(std.Json)
+struct AudioReply { playing: bool = false, position: u64 = 0, duration: u64 = 0 }
+@derive(std.Json)
+struct ZipReply { entries: Vec<ZipEntry> = [] }
+@derive(std.Json)
+struct PdfChange { message: str = "" }
+@derive(std.Json)
+struct VideoProps { nativeControls: bool = false, contentFit: str = "contain" }
+@derive(std.Json)
+struct PdfProps { path: str = "", enablePaging: bool = true, enableAntialiasing: bool = true, enableDoubleTapZoom: bool = true }
+@derive(std.Json)
+struct WebSource { uri: str = "" }
+@derive(std.Json)
+struct WebProps { source: WebSource = WebSource {} }
+
+// ---------- pure helpers (Blood logic) ----------
+
+pub fn lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 65 && c <= 90 { out.push_byte(c + 32) } else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+pub fn upper_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 97 && c <= 122 { out.push_byte(c - 32) } else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+pub fn ext_of(name: str) -> str {
+    let n = name.len()
+    let dot: u64 = n
+    let i = 0u64
+    while i < n {
+        if name.byte(i) == 46 { dot = i + 1 }
+        i += 1
+    }
+    if dot == 0 || dot >= n { return "" }
+    lower_ascii(name[dot..n])
+}
+
+pub fn ext_is_image(e: str) -> bool {
+    e == "jpg" || e == "jpeg" || e == "png" || e == "gif" || e == "webp" || e == "heic" || e == "heif" || e == "bmp" || e == "svg" || e == "avif"
+}
+pub fn ext_is_video(e: str) -> bool { e == "mp4" || e == "mov" || e == "m4v" || e == "webm" || e == "mkv" || e == "3gp" }
+pub fn ext_is_audio(e: str) -> bool { e == "mp3" || e == "m4a" || e == "wav" || e == "ogg" || e == "opus" || e == "flac" || e == "aac" }
+pub fn ext_is_code(e: str) -> bool {
+    e == "blood" || e == "rs" || e == "swift" || e == "kt" || e == "kts" || e == "ts" || e == "tsx" || e == "js" || e == "jsx" || e == "py" || e == "sh" || e == "c" || e == "h" || e == "cpp" || e == "hpp" || e == "java" || e == "go" || e == "rb" || e == "php" || e == "xml" || e == "json" || e == "yaml" || e == "yml" || e == "toml" || e == "css" || e == "scss" || e == "sql" || e == "diff"
+}
+pub fn ext_is_archive(e: str) -> bool { e == "zip" || e == "tar" || e == "gz" || e == "tgz" || e == "bz2" || e == "xz" || e == "7z" || e == "rar" }
+pub fn ext_is_office(e: str) -> bool { e == "doc" || e == "docx" || e == "xls" || e == "xlsx" || e == "ppt" || e == "pptx" || e == "odt" || e == "ods" || e == "odp" || e == "rtf" }
+
+pub fn kind_for(name: str, mime: str) -> FileKind {
+    let e = ext_of(name)
+    let m = lower_ascii(mime)
+    if e == "pdf" || m == "application/pdf" { return .Pdf }
+    if ext_is_image(e) || m.starts_with("image/") { return .Image }
+    if ext_is_video(e) || m.starts_with("video/") { return .Video }
+    if ext_is_audio(e) || m.starts_with("audio/") { return .Audio }
+    if e == "md" || e == "markdown" { return .Md }
+    if e == "csv" || e == "tsv" { return .Csv }
+    if e == "html" || e == "htm" { return .Html }
+    if ext_is_archive(e) { return .Archive }
+    if ext_is_office(e) { return .Office }
+    if ext_is_code(e) { return .Code }
+    if e == "txt" || e == "log" || m.starts_with("text/") { return .Text }
+    .Other
+}
+
+pub fn kind_label(k: FileKind) -> str {
+    match k {
+        .Image => "Image"
+        .Video => "Video"
+        .Audio => "Audio"
+        .Pdf => "PDF"
+        .Text => "Text"
+        .Code => "Code"
+        .Md => "Markdown"
+        .Csv => "CSV"
+        .Html => "Web"
+        .Archive => "Archive"
+        .Office => "Office"
+        .Other => "File"
     }
 }
+
+pub fn kind_color(k: FileKind) -> native.Color {
+    match k {
+        .Image => native.rgb(0x7C5CFF)
+        .Video => native.rgb(0xE5484D)
+        .Audio => native.rgb(0xF5A524)
+        .Pdf => native.rgb(0x3E7BFA)
+        .Text => native.rgb(0x30A46C)
+        .Code => native.rgb(0x12A594)
+        .Md => native.rgb(0x12A594)
+        .Csv => native.rgb(0x639922)
+        .Html => native.rgb(0xE93D82)
+        .Archive => native.rgb(0x8B8B93)
+        .Office => native.rgb(0x4A6FA5)
+        .Other => native.rgb(0x8B8B93)
+    }
+}
+
+pub fn is_texty(k: FileKind) -> bool { k is .Text || k is .Code || k is .Md || k is .Csv }
+
+pub fn matches_filter(f: Filter, k: FileKind) -> bool {
+    match f {
+        .All => true
+        .Images => k is .Image
+        .Videos => k is .Video
+        .Audios => k is .Audio
+        .Docs => k is .Pdf || k is .Office || k is .Html
+        .Texts => k is .Text || k is .Code || k is .Md || k is .Csv
+        .Archives => k is .Archive
+    }
+}
+
+pub fn fuzzy_ok(query: str, name: str) -> bool {
+    if query.is_empty() { return true }
+    let q = lower_ascii(query)
+    let n = lower_ascii(name)
+    let qi = 0u64
+    let i = 0u64
+    while i < n.len() && qi < q.len() {
+        if n.byte(i) == q.byte(qi) { qi += 1 }
+        i += 1
+    }
+    qi >= q.len()
+}
+
+pub fn visible_ids(s: State) -> Vec<u64> {
+    let ids = []
+    for f in s.files {
+        if matches_filter(s.filter, f.kind) && fuzzy_ok(s.query, f.name) { ids.push(f.id) }
+    }
+    ids
+}
+
+pub fn find_index(s: State, id: u64) -> i64 {
+    for i in 0..s.files.len() {
+        if s.files[i].id == id { return i.to_i64() }
+    }
+    -1
+}
+
+pub fn find_name(s: State, id: u64) -> str {
+    let at = find_index(s, id)
+    if at >= 0 { return s.files[at.to_u64()].name.clone() }
+    "This file"
+}
+
+pub fn fmt_size(n: u64) -> str {
+    if n < 1024 { return "${n} B" }
+    if n < 1048576 { return "${n / 1024} KB" }
+    if n < 1073741824 { return "${n / 1048576} MB" }
+    "${n / 1073741824} GB"
+}
+
+pub fn fmt_clock(sec: u64) -> str {
+    let m = sec / 60
+    let s2 = sec % 60
+    if s2 < 10 { return "${m}:0${s2}" }
+    "${m}:${s2}"
+}
+
+pub fn fmt_rel(now: u64, then: u64) -> str {
+    if then == 0 { return "Sample" }
+    let d = if now > then { (now - then) / 1000 } else { 0 }
+    if d < 60 { return "just now" }
+    if d < 3600 { return "${d / 60}m ago" }
+    if d < 86400 { return "${d / 3600}h ago" }
+    "${d / 86400}d ago"
+}
+
+pub fn total_size(s: State) -> u64 {
+    let total = 0u64
+    for f in s.files { total += f.size }
+    total
+}
+
+pub fn badge_text(n: u64) -> str {
+    if n == 0 { return "" }
+    if n > 99 { return "99+" }
+    "${n}"
+}
+
+pub fn strip_file_prefix(uri: str) -> str {
+    if uri.starts_with("file://") { return uri[7..uri.len()].clone() }
+    uri.clone()
+}
+
+pub fn display_url_name(url: str) -> str {
+    let noq = url.split("?")[0]
+    let parts = noq.split("/")
+    let i = parts.len()
+    while i > 0 {
+        i -= 1
+        let p = parts[i]
+        if !p.is_empty() && !ext_of(p).is_empty() { return p.clone() }
+    }
+    if parts.len() > 2 { return parts[2].clone() }
+    url.clone()
+}
+
+pub fn count_lines(text: str) -> u64 {
+    if text.is_empty() { return 0 }
+    text.split("\n").len()
+}
+
+pub fn split_csv_line(line: str) -> Vec<str> {
+    let out = []
+    let buf = std.bytes.Bytes.new()
+    let quoted = false
+    let i = 0u64
+    let n = line.len()
+    while i < n {
+        let c = line.byte(i)
+        if quoted {
+            if c == 34 {
+                if i + 1 < n && line.byte(i + 1) == 34 { buf.push_byte(34); i += 2 } else { quoted = false; i += 1 }
+            } else { buf.push_byte(c); i += 1 }
+        } else if c == 34 { quoted = true; i += 1 } else if c == 44 {
+            out.push(buf.into_str_lossy())
+            buf = std.bytes.Bytes.new()
+            i += 1
+        } else { buf.push_byte(c); i += 1 }
+    }
+    out.push(buf.into_str_lossy())
+    out
+}
+
+pub fn parse_csv(text: str) -> Vec<Vec<str>> {
+    let rows = []
+    for line in text.split("\n") {
+        if rows.len() < 80 { rows.push(split_csv_line(line.trim())) }
+    }
+    rows
+}
+
+pub fn is_num_byte(c: u8) -> bool {
+    (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70) || c == 46 || c == 95 || c == 120 || c == 88
+}
+pub fn is_ident_start(c: u8) -> bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 36 }
+pub fn is_ident_byte(c: u8) -> bool { is_ident_start(c) || (c >= 48 && c <= 57) }
+
+pub fn is_keyword(w: str) -> bool {
+    w == "fn" || w == "pub" || w == "let" || w == "mut" || w == "move" || w == "struct" || w == "enum" || w == "impl" || w == "trait" || w == "match" || w == "if" || w == "else" || w == "for" || w == "while" || w == "return" || w == "break" || w == "continue" || w == "import" || w == "from" || w == "def" || w == "class" || w == "func" || w == "var" || w == "const" || w == "public" || w == "private" || w == "static" || w == "void" || w == "int" || w == "true" || w == "false" || w == "null" || w == "None" || w == "True" || w == "False" || w == "new" || w == "try" || w == "catch" || w == "throw" || w == "async" || w == "await" || w == "switch" || w == "case" || w == "in" || w == "of" || w == "is" || w == "and" || w == "or" || w == "not" || w == "guard" || w == "defer" || w == "go" || w == "package" || w == "needs" || w == "fails" || w == "provide" || w == "namespace"
+}
+
+priv fn push_run(mut runs: Vec<(str, native.Color)>, line: str, a: u64, b: u64, color: native.Color) {
+    if a < b { runs.push((line[a..b].clone(), color)) }
+}
+
+pub fn lex_colors(line: str, lang: str, dark: bool) -> Vec<(str, native.Color)> {
+    let plain = inkc(dark)
+    let kw = if dark { native.rgb(0xFF8FA3) } else { native.rgb(0xC4122F) }
+    let strc = if dark { native.rgb(0x9ECE8B) } else { native.rgb(0x2B7A3D) }
+    let comc = if dark { native.rgb(0x8A7F85) } else { native.rgb(0x9A8B90) }
+    let numc = if dark { native.rgb(0xF5C66B) } else { native.rgb(0xB26A00) }
+    let typec = if dark { native.rgb(0x7BD5C4) } else { native.rgb(0x0E7C6B) }
+    let hash_comment = lang == "py" || lang == "sh" || lang == "rb" || lang == "yaml" || lang == "yml" || lang == "toml" || lang == "pl"
+    let runs = []
+    let n = line.len()
+    let i = 0u64
+    let cur = 0u64
+    while i < n {
+        let c = line.byte(i)
+        if c == 47 && i + 1 < n && line.byte(i + 1) == 47 {
+            push_run(mut runs, line, cur, n, comc)
+            cur = n
+            i = n
+        } else if hash_comment && c == 35 {
+            push_run(mut runs, line, cur, n, comc)
+            cur = n
+            i = n
+        } else if c == 34 || c == 39 {
+            let q = c
+            let j = i + 1
+            while j < n && line.byte(j) != q {
+                if line.byte(j) == 92 && j + 1 < n { j += 2 } else { j += 1 }
+            }
+            let end = if j < n { j + 1 } else { n }
+            push_run(mut runs, line, cur, i, plain)
+            push_run(mut runs, line, i, end, strc)
+            cur = end
+            i = end
+        } else if c >= 48 && c <= 57 {
+            let j = i + 1
+            while j < n && is_num_byte(line.byte(j)) { j += 1 }
+            push_run(mut runs, line, cur, i, plain)
+            push_run(mut runs, line, i, j, numc)
+            cur = j
+            i = j
+        } else if is_ident_start(c) {
+            let j = i + 1
+            while j < n && is_ident_byte(line.byte(j)) { j += 1 }
+            let w = line[i..j]
+            let col = if is_keyword(w) { kw } else if c >= 65 && c <= 90 { typec } else { plain }
+            push_run(mut runs, line, cur, i, plain)
+            push_run(mut runs, line, i, j, col)
+            cur = j
+            i = j
+        } else { i += 1 }
+    }
+    push_run(mut runs, line, cur, n, plain)
+    runs
+}
+
+pub fn lang_for(name: str) -> str {
+    let e = ext_of(name)
+    if e == "py" { return "py" }
+    if e == "sh" { return "sh" }
+    if e == "rb" { return "rb" }
+    if e == "yaml" || e == "yml" { return "yaml" }
+    if e == "toml" { return "toml" }
+    if e == "json" { return "json" }
+    if e == "sql" { return "sql" }
+    if e == "md" || e == "markdown" { return "md" }
+    e
+}
+
+pub fn short_label(name: str, k: FileKind) -> str {
+    let e = upper_ascii(ext_of(name))
+    if !e.is_empty() && e.len() <= 5 { return e }
+    upper_ascii(kind_label(k))
+}
+
+// ---------- state helpers ----------
+
+priv fn save_files(s: State, mut cmds: native.Cmds<Msg>) {
+    cmds.save("recents", std.json.encode(s.files))
+}
+
+priv fn toast(mut s: State, text: str) {
+    s.toast_id += 1
+    s.toast = text.clone()
+}
+
+priv fn tap_haptic(s: State, mut cmds: native.Cmds<Msg>, kind: native.Haptic) {
+    if s.haptics_on { cmds.haptic(kind) }
+}
+
+priv fn copy_item(f: FileItem) -> FileItem {
+    FileItem { id: f.id, name: f.name.clone(), uri: f.uri.clone(), mime: f.mime.clone(), size: f.size, kind: f.kind, opened: f.opened }
+}
+
+priv fn insert_file(mut s: State, move item: FileItem) {
+    let nid = item.id
+    let nf = []
+    nf.push(item)
+    for f in s.files {
+        if f.id != nid { nf.push(copy_item(f)) }
+    }
+    s.files = nf
+}
+
+priv fn open_item(mut s: State, id: u64, mut cmds: native.Cmds<Msg>) {
+    if s.audio_playing {
+        cmds.call("files", "audioRelease", "[]")
+        s.audio_playing = false
+        s.audio_pos = 0
+        s.audio_dur = 0
+        s.audio_query = false
+    }
+    s.open_id = id
+    s.zoom_cover = false
+    s.img_hand = native.Hand {}
+    s.video_ready = false
+    s.video_playing = false
+    s.video_muted = false
+    s.pdf_page = 0
+    s.pdf_pages = 0
+    s.pdf_error = ""
+    s.text_for = 0
+    s.text_body = ""
+    s.text_size = 0
+    s.zip_for = 0
+    s.zip_entries = []
+    s.error = ""
+}
+
+priv fn ask_remove(s: State, id: u64, mut cmds: native.Cmds<Msg>) {
+    cmds.ask("Remove from library?", find_name(s, id), [
+        native.Choice { label: "Remove", msg: .RemoveYes(id), danger: true },
+        native.Choice { label: "Cancel", msg: .Noop, cancel: true },
+    ])
+}
+
+priv fn add_open_url(mut s: State, mut cmds: native.Cmds<Msg>, url: str) {
+    let t = url.trim().clone()
+    if t.is_empty() {
+        toast(mut s, "Paste a link first")
+        return
+    }
+    let u = if t.starts_with("http://") || t.starts_with("https://") { t } else { "https://$t" }
+    let name = display_url_name(u)
+    let k0 = kind_for(name, "")
+    let kind = if k0 is .Other { FileKind.Html } else { k0 }
+    let raw = std.hash.fnv1a(u)
+    let id = if raw == 0 { 1 } else { raw }
+    let item = FileItem { id, name: name.clone(), uri: u.clone(), mime: "", size: 0, kind, opened: cmds.time().to_u64() }
+    insert_file(mut s, move item)
+    s.url_sheet = false
+    s.place = .Library
+    open_item(mut s, id, mut cmds)
+    save_files(s, mut cmds)
+    toast(mut s, "Opened $name")
+    tap_haptic(s, mut cmds, .Success)
+}
+
+pub fn init() -> State {
+    let files: Vec<FileItem> = []
+    files.push(FileItem { id: 101, name: "icon.png", uri: "asset:icon.png", mime: "image/png", size: 35707, kind: .Image, opened: 0 })
+    files.push(FileItem { id: 102, name: "icon-dark.png", uri: "asset:icon-dark.png", mime: "image/png", size: 35673, kind: .Image, opened: 0 })
+    files.push(FileItem { id: 103, name: "splash-icon.png", uri: "asset:splash-icon.png", mime: "image/png", size: 13060, kind: .Image, opened: 0 })
+    State { files }
+}
+
+// ---------- on ----------
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Beat => s.beat += 1
+        .Show(p) => s.place = p
+        .Query(text) => s.query = text
+        .ClearQuery => s.query = ""
+        .SetFilter(f) => {
+            s.filter = f
+            tap_haptic(s, mut cmds, .Select)
+        }
+        .SetGrid(on2) => s.grid = on2
+        .OpenFile(id) => {
+            open_item(mut s, id, mut cmds)
+            tap_haptic(s, mut cmds, .Light)
+        }
+        .CloseViewer => {
+            if s.audio_playing {
+                cmds.call("files", "audioRelease", "[]")
+                s.audio_playing = false
+                s.audio_query = false
+            }
+            s.open_id = 0
+        }
+        .PickDocs => {
+            s.picking = true
+            s.pick_method = "pickDocument"
+            tap_haptic(s, mut cmds, .Light)
+        }
+        .PickPhotos => {
+            s.picking = true
+            s.pick_method = "pickPhotos"
+            tap_haptic(s, mut cmds, .Light)
+        }
+        .PickCamera => {
+            s.picking = true
+            s.pick_method = "pickCamera"
+            tap_haptic(s, mut cmds, .Light)
+        }
+        .Picked(ok, body) => {
+            s.picking = false
+            if !ok {
+                cmds.log(body.clone())
+                toast(mut s, "Picker unavailable here — try on a phone build")
+                return
+            }
+            let reply = std.json.decode<PickReply>(body) catch { _ => PickReply {} }
+            if reply.canceled || reply.assets.is_empty() {
+                toast(mut s, "Nothing picked")
+                return
+            }
+            let now = cmds.time().to_u64()
+            let count = reply.assets.len()
+            let first_id = 0u64
+            for a in reply.assets {
+                let raw = std.hash.fnv1a(a.uri)
+                let id = if raw == 0 { 1 } else { raw }
+                let item = FileItem { id, name: a.name.clone(), uri: a.uri.clone(), mime: a.mimeType.clone(), size: a.size, kind: kind_for(a.name, a.mimeType), opened: now }
+                if first_id == 0 { first_id = id }
+                insert_file(mut s, move item)
+            }
+            open_item(mut s, first_id, mut cmds)
+            save_files(s, mut cmds)
+            toast(mut s, "Added ${count} file(s)")
+            tap_haptic(s, mut cmds, .Success)
+        }
+        .RecentsLoaded(ok, body) => {
+            s.loading_recents = false
+            s.busy = false
+            if ok { s.files = std.json.decode<Vec<FileItem>>(body) catch { _ => s.files } }
+        }
+        .SaveRecents => {
+            save_files(s, mut cmds)
+            toast(mut s, "Library saved")
+        }
+        .PullRefresh => {
+            s.busy = true
+            s.loading_recents = true
+        }
+        .TextLoaded(ok, body) => {
+            if !ok {
+                s.text_for = s.open_id
+                s.error = "Couldn't read this file"
+                return
+            }
+            let reply = std.json.decode<TextReply>(body) catch { _ => TextReply {} }
+            s.text_body = reply.text
+            s.text_size = reply.size
+            s.text_for = s.open_id
+        }
+        .ZipLoaded(ok, body) => {
+            s.zip_for = s.open_id
+            if ok {
+                let reply = std.json.decode<ZipReply>(body) catch { _ => ZipReply {} }
+                s.zip_entries = reply.entries
+            }
+        }
+        .ShareDone(ok, body) => {
+            s.share_uri = ""
+            s.share_name = ""
+            if !ok { toast(mut s, "Sharing unavailable here") }
+        }
+        .AudioState(ok, body) => {
+            s.audio_query = false
+            if ok {
+                let reply = std.json.decode<AudioReply>(body) catch { _ => AudioReply {} }
+                s.audio_playing = reply.playing
+                s.audio_pos = reply.position
+                if reply.duration > 0 { s.audio_dur = reply.duration }
+            }
+        }
+        .AudioTick => s.audio_query = true
+        .AudioToggle => {
+            let at = find_index(s, s.open_id)
+            if at >= 0 {
+                let uri = s.files[at.to_u64()].uri.clone()
+                if s.audio_playing {
+                    cmds.call("files", "audioPause", "[]")
+                    s.audio_playing = false
+                } else {
+                    cmds.call("files", "audioPlay", "[${native.quoted(uri)}]")
+                    s.audio_playing = true
+                }
+                s.audio_query = true
+                tap_haptic(s, mut cmds, .Light)
+            }
+        }
+        .AudioBack10 => {
+            s.audio_pos = if s.audio_pos >= 10 { s.audio_pos - 10 } else { 0 }
+            cmds.call("files", "audioSeek", "[${s.audio_pos}]")
+            s.audio_query = true
+        }
+        .AudioFwd10 => {
+            let p = s.audio_pos + 10
+            if s.audio_dur > 0 && p > s.audio_dur { p = s.audio_dur }
+            s.audio_pos = p
+            cmds.call("files", "audioSeek", "[${s.audio_pos}]")
+            s.audio_query = true
+        }
+        .AudioStop => {
+            cmds.call("files", "audioRelease", "[]")
+            s.audio_playing = false
+            s.audio_pos = 0
+            s.audio_query = false
+        }
+        .ImgPan(x, y, held) => {
+            let _ = y
+            s.img_hand = native.Hand { at: x, from: 0.0, speed: 0.0, held }
+        }
+        .SetZoom(cover) => s.zoom_cover = cover
+        .VidReady => s.video_ready = true
+        .VidToggle => {
+            if s.video_playing {
+                cmds.view_call(VIDEO_PATH, "player.pause", "[]")
+                s.video_playing = false
+            } else {
+                cmds.view_call(VIDEO_PATH, "player.play", "[]")
+                s.video_playing = true
+            }
+            tap_haptic(s, mut cmds, .Light)
+        }
+        .VidFullscreen => cmds.view_call(VIDEO_PATH, "enterFullscreen", "[]")
+        .VidMuteToggle => {
+            s.video_muted = !s.video_muted
+            if s.video_muted { cmds.view_call(VIDEO_PATH, "player.muted", "[true]") } else { cmds.view_call(VIDEO_PATH, "player.muted", "[false]") }
+        }
+        .WebReload => cmds.view_call(WEB_PATH, "reload", "[]")
+        .PdfChanged(body) => {
+            let ch = std.json.decode<PdfChange>(body) catch { _ => PdfChange {} }
+            let parts = ch.message.split("|")
+            if !parts.is_empty() {
+                if parts[0] == "loadComplete" && parts.len() > 1 {
+                    let p = std.num.parse_u64(parts[1]) catch { _ => 0 }
+                    s.pdf_pages = p
+                    s.pdf_page = 1
+                    s.pdf_error = ""
+                } else if parts[0] == "pageChanged" && parts.len() > 2 {
+                    s.pdf_page = std.num.parse_u64(parts[1]) catch { _ => s.pdf_page }
+                    s.pdf_pages = std.num.parse_u64(parts[2]) catch { _ => s.pdf_pages }
+                } else if parts[0] == "error" {
+                    s.pdf_error = if parts.len() > 1 { parts[1].clone() } else { "Couldn't open this PDF" }
+                }
+            }
+        }
+        .PdfRetry => {
+            s.pdf_try += 1
+            s.pdf_error = ""
+            s.pdf_pages = 0
+            s.pdf_page = 0
+        }
+        .AskRemove(id) => ask_remove(s, id, mut cmds)
+        .RemoveYes(id) => {
+            s.files.retain { f => f.id != id }
+            if s.open_id == id { s.open_id = 0 }
+            if s.actions_id == id { s.actions_id = 0 }
+            save_files(s, mut cmds)
+            toast(mut s, "Removed")
+            tap_haptic(s, mut cmds, .Warning)
+        }
+        .ClearAllAsk => {
+            cmds.ask("Clear whole library?", "All recent files will be forgotten. The files on your device are not touched.", [
+                native.Choice { label: "Clear all", msg: .ClearAllYes, danger: true },
+                native.Choice { label: "Cancel", msg: .Noop, cancel: true },
+            ])
+        }
+        .ClearAllYes => {
+            s.files = []
+            s.open_id = 0
+            s.actions_id = 0
+            save_files(s, mut cmds)
+            toast(mut s, "Library cleared")
+        }
+        .OpenActions(id) => s.actions_id = id
+        .CloseActions => s.actions_id = 0
+        .ActOpen => {
+            let id = s.actions_id
+            s.actions_id = 0
+            open_item(mut s, id, mut cmds)
+        }
+        .ActShare => {
+            let at = find_index(s, s.actions_id)
+            if at >= 0 {
+                s.share_uri = s.files[at.to_u64()].uri.clone()
+                s.share_name = s.files[at.to_u64()].name.clone()
+            }
+            s.actions_id = 0
+        }
+        .ActCopy => {
+            let at = find_index(s, s.actions_id)
+            if at >= 0 { cmds.copy_text(s.files[at.to_u64()].uri.clone()) }
+            s.actions_id = 0
+            toast(mut s, "Path copied")
+        }
+        .ActExternal => {
+            let id = s.actions_id
+            s.actions_id = 0
+            external_for(mut s, id, mut cmds)
+        }
+        .ActRemove => {
+            let id = s.actions_id
+            s.actions_id = 0
+            ask_remove(s, id, mut cmds)
+        }
+        .OpenUrlSheet => {
+            s.url_sheet = true
+            s.actions_id = 0
+            s.place = .Library
+        }
+        .CloseUrlSheet => s.url_sheet = false
+        .UrlText(text) => s.url_text = text
+        .GoUrl => {
+            let u = s.url_text.clone()
+            add_open_url(mut s, mut cmds, u)
+        }
+        .SampleUrl(u) => {
+            s.url_text = u.clone()
+            add_open_url(mut s, mut cmds, u)
+        }
+        .CopyUri(id) => {
+            let at = find_index(s, id)
+            if at >= 0 { cmds.copy_text(s.files[at.to_u64()].uri.clone()) }
+            toast(mut s, "Path copied")
+        }
+        .ShareUri(id) => {
+            let at = find_index(s, id)
+            if at >= 0 {
+                s.share_uri = s.files[at.to_u64()].uri.clone()
+                s.share_name = s.files[at.to_u64()].name.clone()
+            }
+        }
+        .ExternalUri(id) => external_for(mut s, id, mut cmds)
+        .ClearToast(id) => {
+            if s.toast_id == id { s.toast = "" }
+        }
+        .DismissError => s.error = ""
+        .RetryText => {
+            s.text_for = 0
+            s.error = ""
+        }
+        .SetHaptics(on2) => s.haptics_on = on2
+        .DemoWild(w) => s.demo_wild = w
+        .Link(url) => {
+            if url.starts_with("http://") || url.starts_with("https://") {
+                add_open_url(mut s, mut cmds, url)
+            } else {
+                toast(mut s, "Unsupported link")
+            }
+        }
+        .Noop => {}
+    }
+}
+
+priv fn external_for(mut s: State, id: u64, mut cmds: native.Cmds<Msg>) {
+    let at = find_index(s, id)
+    if at >= 0 {
+        let uri = s.files[at.to_u64()].uri.clone()
+        let name = s.files[at.to_u64()].name.clone()
+        if uri.starts_with("http://") || uri.starts_with("https://") {
+            cmds.open_url(uri)
+        } else if uri.starts_with("asset:") {
+            toast(mut s, "Sample file — nothing to open outside")
+        } else {
+            s.share_uri = uri
+            s.share_name = name
+        }
+    }
+}
+
+// ---------- shared UI pieces ----------
+
+priv fn ghost_btn(dark: bool) -> native.Style {
+    native.Style { padding_y: 13.0, padding_x: 16.0, radius: 14.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark), color: inkc(dark), font_size: 15.0, weight: .Semibold, text_align: .Center, press_scale: 0.97 }
+}
+
+priv fn kind_icon(mut v: native.View<Msg>, k: FileKind, color: native.Color, size: f32) {
+    let stroke = native.Shape { fill: .None, stroke: .Solid(color), stroke_width: 1.9, stroke_cap: .Round, stroke_join: .Round }
+    let fill = native.Shape { fill: .Solid(color) }
+    v.svg("icon", native.Svg { width: size, height: size, vb_width: 24.0, vb_height: 24.0, color }, native.Style { width: size, height: size }) { v =>
+        if k is .Video {
+            v.path("p", "M8 5 L20 12 L8 19 Z", fill)
+        } else if k is .Audio {
+            v.rect("b0", 4.0, 9.0, 3.0, 6.0, 1.5, 1.5, fill)
+            v.rect("b1", 9.0, 5.0, 3.0, 14.0, 1.5, 1.5, fill)
+            v.rect("b2", 14.0, 7.0, 3.0, 10.0, 1.5, 1.5, fill)
+            v.rect("b3", 19.0, 4.0, 3.0, 15.0, 1.5, 1.5, fill)
+        } else if k is .Archive {
+            v.rect("box", 4.0, 8.0, 16.0, 12.0, 2.0, 2.0, stroke)
+            v.line("lid", 4.0, 12.5, 20.0, 12.5, stroke)
+        } else if k is .Code {
+            v.path("b1", "M9 7 L4 12 L9 17", stroke)
+            v.path("b2", "M15 7 L20 12 L15 17", stroke)
+        } else if k is .Image {
+            v.rect("fr", 3.5, 5.0, 17.0, 14.0, 2.0, 2.0, stroke)
+            v.circle("sun", 9.0, 10.0, 1.9, fill)
+            v.path("m", "M5 18 L10 12 L13.5 15.5 L16 13 L19 18 Z", fill)
+        } else if k is .Pdf {
+            v.path("doc", "M7 3 H15 L19 7 V21 H7 Z", stroke)
+            v.line("f1", 15.0, 3.0, 15.0, 7.0, stroke)
+            v.line("f2", 15.0, 7.0, 19.0, 7.0, stroke)
+            v.line("t1", 9.5, 12.0, 16.5, 12.0, fill)
+            v.line("t2", 9.5, 16.0, 16.5, 16.0, fill)
+        } else if k is .Office {
+            v.path("doc", "M7 3 H15 L19 7 V21 H7 Z", stroke)
+            v.rect("c1", 9.5, 14.0, 2.2, 4.0, 0.6, 0.6, fill)
+            v.rect("c2", 13.0, 11.0, 2.2, 7.0, 0.6, 0.6, fill)
+            v.rect("c3", 16.5, 12.5, 2.2, 5.5, 0.6, 0.6, fill)
+        } else if k is .Html {
+            v.circle("ring", 12.0, 12.0, 8.5, stroke)
+            v.line("lat", 3.8, 12.0, 20.2, 12.0, stroke)
+            v.line("lon", 12.0, 3.5, 12.0, 20.5, stroke)
+        } else {
+            v.line("l1", 5.0, 7.0, 19.0, 7.0, stroke)
+            v.line("l2", 5.0, 12.0, 19.0, 12.0, stroke)
+            v.line("l3", 5.0, 17.0, 14.0, 17.0, stroke)
+        }
+    }
+}
+
+priv fn action_icon(mut v: native.View<Msg>, name: str, color: native.Color) {
+    let stroke = native.Shape { fill: .None, stroke: .Solid(color), stroke_width: 1.9, stroke_cap: .Round, stroke_join: .Round }
+    let fill = native.Shape { fill: .Solid(color) }
+    v.svg("aicon", native.Svg { width: 24.0, height: 24.0, vb_width: 24.0, vb_height: 24.0, color }, native.Style { width: 24.0, height: 24.0 }) { v =>
+        if name == "share" {
+            v.circle("c1", 6.0, 12.0, 2.4, fill)
+            v.circle("c2", 18.0, 5.5, 2.4, fill)
+            v.circle("c3", 18.0, 18.5, 2.4, fill)
+            v.line("l1", 8.2, 10.8, 15.8, 6.6, stroke)
+            v.line("l2", 8.2, 13.2, 15.8, 17.4, stroke)
+        } else if name == "copy" {
+            v.rect("r1", 8.5, 8.5, 11.0, 12.5, 2.0, 2.0, stroke)
+            v.path("r2", "M5 15 V6.5 A1.5 1.5 0 0 1 6.5 5 H16", stroke)
+        } else if name == "external" {
+            v.path("bx", "M9 5 H5 V19 H19 V15", stroke)
+            v.path("ar", "M14 4 H20 V10 M20 4 L11 13", stroke)
+        } else if name == "dots" {
+            v.circle("c1", 12.0, 5.0, 2.1, fill)
+            v.circle("c2", 12.0, 12.0, 2.1, fill)
+            v.circle("c3", 12.0, 19.0, 2.1, fill)
+        } else if name == "upload" {
+            v.path("up", "M12 15 V4 M6.5 9 L12 3.5 L17.5 9", stroke)
+            v.path("tr", "M5 15 V19 H19 V15", stroke)
+        } else if name == "camera" {
+            v.rect("bd", 3.0, 7.5, 18.0, 12.5, 3.0, 3.0, stroke)
+            v.circle("lens", 12.0, 13.7, 3.4, fill)
+            v.line("top", 9.0, 7.5, 10.5, 4.5, stroke)
+            v.line("top2", 10.5, 4.5, 13.5, 4.5, stroke)
+            v.line("top3", 13.5, 4.5, 15.0, 7.5, stroke)
+        } else if name == "photo" {
+            v.rect("fr", 3.5, 5.0, 17.0, 14.0, 2.0, 2.0, stroke)
+            v.circle("sun", 9.0, 10.0, 1.9, fill)
+            v.path("m", "M5 18 L10 12 L13.5 15.5 L16 13 L19 18 Z", fill)
+        } else if name == "link" {
+            v.circle("ring", 12.0, 12.0, 8.5, stroke)
+            v.line("lat", 3.8, 12.0, 20.2, 12.0, stroke)
+            v.line("lon", 12.0, 3.5, 12.0, 20.5, stroke)
+        } else if name == "trash" {
+            v.path("can", "M5 6 H19 M10 6 V4 H14 V6 M7 6 L8 20 H16 L17 6", stroke)
+            v.line("s1", 10.5, 10.0, 10.5, 16.0, stroke)
+            v.line("s2", 13.5, 10.0, 13.5, 16.0, stroke)
+        } else {
+            v.circle("dot", 12.0, 12.0, 3.0, fill)
+        }
+    }
+}
+
+priv fn toolbar_btn(mut v: native.View<Msg>, key: str, move msg: Msg, dark: bool, icon: str) {
+    v.col(key, native.Style { width: 44.0, height: 44.0, radius: 14.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark), align: .Center, justify: .Center, press_scale: 0.92 }) { v =>
+        v.on_press(move msg)
+        action_icon(mut v, icon, inkc(dark))
+    }
+}
+
+priv fn draw_toast(s: State, mut v: native.View<Msg>, bottom: f32) {
+    if s.toast.len() > 0 {
+        let dark = v.env.dark
+        let in_ = v.spring_from("toastin", 0.0, 1.0, native.SNAPPY)
+        v.col("toast", native.Style { position: .Absolute, left: 20.0, right: 20.0, bottom, z: 10.0, opacity: in_, move_y: (1.0 - in_) * 16.0, background: inkc(dark), radius: 16.0, padding: 14.0, align: .Center, shadow_y: 8.0, shadow_blur: 20.0, shadow_color: inkc(dark).fade(0.25) }) { v =>
+            v.on_press(.ClearToast(s.toast_id))
+            v.text("t", s.toast, native.Style { color: paperc(dark), font_size: 14.0, weight: .Semibold, text_align: .Center })
+        }
+        v.after("toastlife", 2800.0, .ClearToast(s.toast_id))
+    }
+}
+
+priv fn loading_row(key: str, text: str, mut v: native.View<Msg>) {
+    v.row(key, native.Style { gap: 10.0, align: .Center, justify: .Center, padding_y: 10.0 }) { v =>
+        v.spinner("spin", RED)
+        v.text("lt", text, native.Style { color: inkc(v.env.dark).fade(0.6), font_size: 14.0 })
+    }
+}
+
+// ---------- draw: root ----------
+
+pub fn draw(s: State, mut v: native.View<Msg>) {
+    v.on_link { move url => .Link(move url) }
+    v.on_leave(.SaveRecents)
+    if s.picking {
+        v.call("picktask", "files", s.pick_method, "[]") { move r => .Picked(r.ok, r.body.clone()) }
+    }
+    if s.loading_recents {
+        v.call("loadtask", "storage", "get", "[\"recents\"]") { move r => .RecentsLoaded(r.ok, r.body.clone()) }
+    }
+    if s.share_uri.len() > 0 {
+        v.call("sharetask", "files", "share", "[${native.quoted(s.share_uri)},${native.quoted(s.share_name)}]") { move r => .ShareDone(r.ok, r.body.clone()) }
+    }
+    if s.audio_query {
+        v.call("audiotask", "files", "audioState", "[]") { move r => .AudioState(r.ok, r.body.clone()) }
+    }
+    let open_at = find_index(s, s.open_id)
+    if open_at >= 0 {
+        let item = s.files[open_at.to_u64()]
+        if is_texty(item.kind) && s.text_for != item.id {
+            v.call("texttask", "files", "readText", "[${native.quoted(item.uri)},${TEXT_CAP}]") { move r => .TextLoaded(r.ok, r.body.clone()) }
+        }
+        if item.kind is .Archive && s.zip_for != item.id {
+            v.call("ziptask", "files", "zipList", "[${native.quoted(item.uri)}]") { move r => .ZipLoaded(r.ok, r.body.clone()) }
+        }
+    }
+    v.every("beat", 1100.0, .Beat)
+    v.tabs("tabs", native.Tabs { tint: RED }) { v =>
+        v.tab("library", native.Tab { title: "Library", symbol: "house", icon: "tab-home.png", badge: badge_text(s.files.len()) }, s.place is .Library, .Show(.Library)) { v =>
+            draw_library(s, mut v)
+        }
+        v.tab("open", native.Tab { title: "Open", symbol: "globe", icon: "tab-globe.png" }, s.place is .Open, .Show(.Open)) { v =>
+            draw_open(s, mut v)
+        }
+        v.tab("settings", native.Tab { title: "Settings", symbol: "gearshape", icon: "tab-gear.png" }, s.place is .Settings, .Show(.Settings)) { v =>
+            draw_settings(s, mut v)
+        }
+    }
+}
+
+// ---------- draw: library tab ----------
+
+priv fn draw_library(s: State, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ids = visible_ids(s)
+    v.stack("nav") { v =>
+        v.screen("home", native.Screen { title: "Blood Viewer", large_title: true, right: "Open", tint: RED, background: paperc(dark) }) { v =>
+            v.on_right(.PickDocs)
+            v.col("page", native.Style { flex: 1.0, background: paperc(dark), padding_x: 16.0, padding_top: 4.0, gap: 10.0 }) { v =>
+                search_row(s, mut v)
+                chips_row(s, mut v)
+                meta_row(s, ids, mut v)
+                if ids.is_empty() {
+                    empty_state(s, mut v)
+                } else if s.grid {
+                    grid_feed(s, ids, mut v)
+                } else {
+                    file_list(s, ids, mut v)
+                }
+            }
+            draw_toast(s, mut v, 26.0)
+        }
+        let open_at = find_index(s, s.open_id)
+        if open_at >= 0 {
+            let item = s.files[open_at.to_u64()]
+            v.screen("viewer", native.Screen { title: item.name, back: "Library", tint: RED, background: paperc(dark) }) { v =>
+                v.on_back(.CloseViewer)
+                viewer_page(s, item, mut v)
+            }
+        }
+        if s.url_sheet {
+            v.screen("urlsheet", native.Screen { title: "Open a link", presentation: .Sheet, half: true, tint: RED }) { v =>
+                v.on_back(.CloseUrlSheet)
+                url_sheet_page(s, mut v)
+            }
+        }
+        let act_at = find_index(s, s.actions_id)
+        if act_at >= 0 {
+            let item = s.files[act_at.to_u64()]
+            v.screen("actions", native.Screen { title: item.name, presentation: .Sheet, half: true, tint: RED }) { v =>
+                v.on_back(.CloseActions)
+                actions_page(s, item, mut v)
+            }
+        }
+    }
+}
+
+priv fn search_row(s: State, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    v.row("searchrow", native.Style { gap: 8.0, align: .Center }) { v =>
+        v.field("searchfield", s.query, native.Field { placeholder: "Search files…", keyboard: .Search, return_key: .Search, capitalize: .None, autocorrect: false, tint: RED }, native.Style { flex: 1.0, height: 47.0, radius: 14.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark), padding_x: 14.0, font_size: 16.0, color: inkc(dark) }) { move t => .Query(move t) }
+        if s.query.len() > 0 {
+            v.button("clearq", "Clear", .ClearQuery, ghost_btn(dark))
+        }
+    }
+}
+
+priv fn filter_at(i: u64) -> Filter {
+    if i == 0 { return .All }
+    if i == 1 { return .Images }
+    if i == 2 { return .Videos }
+    if i == 3 { return .Audios }
+    if i == 4 { return .Docs }
+    if i == 5 { return .Texts }
+    .Archives
+}
+
+priv fn filter_label(i: u64) -> str {
+    if i == 0 { return "All" }
+    if i == 1 { return "Images" }
+    if i == 2 { return "Videos" }
+    if i == 3 { return "Audio" }
+    if i == 4 { return "Docs" }
+    if i == 5 { return "Text & Code" }
+    "Archives"
+}
+
+priv fn chips_row(s: State, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    v.strip("chips", native.Style { gap: 8.0, padding_y: 2.0, height: 40.0 }, native.ScrollOptions { bars: false }) { v =>
+        for i in 0..7 {
+            let f = filter_at(i)
+            let chosen = f == s.filter
+            v.row("chip${i}", native.Style { height: 34.0, padding_x: 15.0, radius: 17.0, align: .Center, justify: .Center, background: if chosen { RED } else { cardc(dark) }, border_width: 1.0, border_color: if chosen { RED } else { linec(dark) }, press_scale: 0.95 }) { v =>
+                v.on_press(.SetFilter(f))
+                v.text("t", filter_label(i), native.Style { color: if chosen { native.WHITE } else { inkc(dark) }, font_size: 13.5, weight: .Semibold })
+            }
+        }
+    }
+}
+
+priv fn meta_row(s: State, ids: Vec<u64>, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    v.row("metarow", native.Style { align: .Center, justify: .Between, padding_y: 2.0 }) { v =>
+        if ids.len() == s.files.len() && s.query.is_empty() && s.filter is .All {
+            v.text("count", "${s.files.len()} files · ${fmt_size(total_size(s))}", native.Style { color: inkc(dark).fade(0.55), ..LABEL })
+        } else {
+            v.text("count", "${ids.len()} of ${s.files.len()} files", native.Style { color: inkc(dark).fade(0.55), ..LABEL })
+        }
+        v.row("mode", native.Style { gap: 8.0, align: .Center }) { v =>
+            v.text("modelabel", if s.grid { "GRID" } else { "LIST" }, native.Style { color: RED, ..LABEL })
+            v.switch("gridsw", s.grid, RED) { on2 => .SetGrid(on2) }
+        }
+    }
+}
+
+priv fn thumb_box(s: State, mut v: native.View<Msg>, id: u64, size: f32) {
+    let at = find_index(s, id)
+    if at >= 0 {
+        let item = s.files[at.to_u64()]
+        let dark = v.env.dark
+        let _ = dark
+        v.col("thumb", native.Style { width: size, height: size, radius: 14.0, overflow: .Hidden, background: kind_color(item.kind).fade(0.16), align: .Center, justify: .Center }) { v =>
+            if item.kind is .Image {
+                v.image("img", item.uri, .Cover, native.Style { flex: 1.0, width: size, height: size })
+            } else {
+                kind_icon(mut v, item.kind, kind_color(item.kind), size * 0.48)
+            }
+        }
+    }
+}
+
+priv fn file_row(s: State, id: u64, mut v: native.View<Msg>) {
+    let at = find_index(s, id)
+    if at >= 0 {
+        let item = s.files[at.to_u64()]
+        let dark = v.env.dark
+        let ink = inkc(dark)
+        v.row("card", native.Style { height: 72.0, gap: 12.0, padding: 10.0, radius: 18.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark), align: .Center, press_opacity: 0.7, press_scale: 0.985 }) { v =>
+            v.on_press(.OpenFile(id))
+            v.on_long_press(.OpenActions(id))
+            v.role(.Button)
+            thumb_box(s, mut v, id, 52.0)
+            v.col("texts", native.Style { flex: 1.0, gap: 3.0 }) { v =>
+                v.lines("name", item.name, 1, native.Style { font_size: 15.0, weight: .Semibold, color: ink })
+                v.text("meta", "${fmt_size(item.size)} · ${kind_label(item.kind)} · ${fmt_rel(v.time().to_u64(), item.opened)}", native.Style { font_size: 12.0, color: ink.fade(0.55) })
+            }
+            v.col("badge", native.Style { padding_x: 8.0, padding_y: 4.0, radius: 8.0, background: kind_color(item.kind).fade(0.16) }) { v =>
+                v.text("t", short_label(item.name, item.kind), native.Style { color: kind_color(item.kind), font_size: 10.0, weight: .Bold, letter_spacing: 0.6 })
+            }
+            v.text("chev", "›", native.Style { color: ink.fade(0.35), font_size: 20.0 })
+        }
+    } else {
+        v.space("gone", native.Style { height: 72.0 })
+    }
+}
+
+priv fn file_list(s: State, ids: Vec<u64>, mut v: native.View<Msg>) {
+    v.refresh("pull", s.busy, RED, .PullRefresh) { v =>
+        v.list("files", ids.len(), 80.0, native.Style { padding_x: 2.0, padding_top: 4.0, padding_bottom: 28.0 }) { v, i =>
+            file_row(s, ids[i], mut v)
+        }
+    }
+}
+
+priv fn grid_card(s: State, id: u64, slot: u64, mut v: native.View<Msg>) {
+    let at = find_index(s, id)
+    if at >= 0 {
+        let item = s.files[at.to_u64()]
+        let dark = v.env.dark
+        let ink = inkc(dark)
+        v.col("card${slot}", native.Style { flex: 1.0, gap: 8.0, padding: 10.0, radius: 18.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark), press_opacity: 0.7, press_scale: 0.97 }) { v =>
+            v.on_press(.OpenFile(id))
+            v.on_long_press(.OpenActions(id))
+            v.role(.Button)
+            v.col("thumb", native.Style { height: 104.0, radius: 12.0, overflow: .Hidden, background: kind_color(item.kind).fade(0.16), align: .Center, justify: .Center }) { v =>
+                if item.kind is .Image {
+                    v.image("img", item.uri, .Cover, native.Style { flex: 1.0, height: 104.0 })
+                } else {
+                    kind_icon(mut v, item.kind, kind_color(item.kind), 40.0)
+                }
+            }
+            v.lines("name", item.name, 2, native.Style { font_size: 14.0, weight: .Semibold, color: ink, line_height: 18.0 })
+            v.text("meta", "${fmt_size(item.size)} · ${kind_label(item.kind)}", native.Style { font_size: 11.0, color: ink.fade(0.55) })
+        }
+    } else {
+        v.space("spacer${slot}", native.Style { flex: 1.0 })
+    }
+}
+
+priv fn grid_feed(s: State, ids: Vec<u64>, mut v: native.View<Msg>) {
+    let rows = (ids.len() + 1) / 2
+    v.feed("grid", rows, { i => 196.0 }, native.Style { padding_x: 2.0, padding_top: 4.0, padding_bottom: 28.0, gap: 12.0 }) { v, i =>
+        v.row("row", native.Style { gap: 12.0 }) { v =>
+            grid_card(s, if 2 * i < ids.len() { ids[2 * i] } else { 0 }, 0, mut v)
+            grid_card(s, if 2 * i + 1 < ids.len() { ids[2 * i + 1] } else { 0 }, 1, mut v)
+        }
+    }
+}
+
+priv fn empty_state(s: State, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    let pulse = v.spring("heropulse", if s.beat % 2 == 0 { 1.0 } else { 1.12 }, native.BOUNCY)
+    let rotation = v.spring("herorot", s.beat.to_f32() * 36.0, native.SMOOTH)
+    let cta = v.spring("cta", if s.beat % 2 == 0 { 1.0 } else { 1.04 }, native.SMOOTH)
+    v.col("empty", native.Style { flex: 1.0, align: .Center, justify: .Center, gap: 14.0, padding: 24.0 }) { v =>
+        v.col("orbit", native.Style { width: 132.0, height: 132.0, align: .Center, justify: .Center, rotate: rotation }) { v =>
+            v.space("ring", native.Style { position: .Absolute, top: 4.0, left: 4.0, width: 124.0, height: 124.0, radius: 62.0, border_width: 1.5, border_color: RED.fade(0.3), scale: pulse })
+            v.space("sat", native.Style { position: .Absolute, top: 10.0, left: 58.0, width: 14.0, height: 14.0, radius: 7.0, background: CORAL, scale: pulse })
+            v.space("core", native.Style { width: 58.0, height: 58.0, radius: 29.0, background: RED, gradient_to: CORAL, gradient_angle: 135.0, shadow_y: 8.0, shadow_blur: 22.0, shadow_color: RED.fade(0.4), scale: pulse })
+        }
+        if s.files.is_empty() {
+            v.text("title", "Open anything.\nInstantly.", native.Style { color: ink, font_size: 26.0, line_height: 32.0, weight: .Bold, text_align: .Center, letter_spacing: -0.6 })
+            v.text("desc", "PDFs, photos, video, music, code, markdown, CSV, archives — picked on your phone, previewed on-device. Nothing uploads, ever.", native.Style { color: ink.fade(0.62), ..BODY, text_align: .Center })
+            v.button("cta", "Open a file", .PickDocs, native.Style { scale: cta, ..BTN_PRIMARY })
+            v.row("alts", native.Style { gap: 10.0 }) { v =>
+                v.button("photosalt", "Photos", .PickPhotos, native.Style { flex: 1.0, ..ghost_btn(dark) })
+                v.button("cameraalt", "Camera", .PickCamera, native.Style { flex: 1.0, ..ghost_btn(dark) })
+            }
+        } else {
+            v.text("title", "No matches", native.Style { color: ink, font_size: 24.0, weight: .Bold, text_align: .Center })
+            v.text("desc", "Nothing in your library matches that search and filter. Try a shorter word — search is fuzzy and forgiving.", native.Style { color: ink.fade(0.62), ..BODY, text_align: .Center })
+            v.button("clearsearch", "Clear search & filter", .ClearQuery, native.Style { scale: cta, ..BTN_PRIMARY })
+        }
+    }
+}
+
+// ---------- draw: open tab ----------
+
+priv fn action_card(mut v: native.View<Msg>, key: str, label: str, sub: str, move msg: Msg, dark: bool) {
+    v.col(key, native.Style { flex: 1.0, height: 112.0, padding: 14.0, gap: 8.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark), press_opacity: 0.7, press_scale: 0.97 }) { v =>
+        v.on_press(move msg)
+        v.role(.Button)
+        action_icon(mut v, key, RED)
+        v.text("label", label, native.Style { color: inkc(dark), font_size: 15.0, weight: .Semibold })
+        v.lines("sub", sub, 2, native.Style { color: inkc(dark).fade(0.55), font_size: 11.5, line_height: 15.0 })
+    }
+}
+
+priv fn draw_open(s: State, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    v.col("page", native.Style { flex: 1.0, padding_top: v.env.top + 12.0, padding_bottom: v.env.bottom + 10.0 }) { v =>
+        v.scroll("scroll", native.Style { flex: 1.0, padding_x: 20.0, padding_bottom: 20.0, gap: 16.0 }) { v =>
+            v.text("eyebrow", "INSTANT OPEN", native.Style { color: RED, ..EYEBROW })
+            v.text("title", "Throw anything\nat it.", native.Style { color: ink, ..TITLE })
+            v.text("desc", "Pick it, paste a link, snap a photo — Blood Viewer previews it right here, on this phone, in a blink.", native.Style { color: ink.fade(0.62), ..BODY })
+            let dscale = v.spring("dropscale", if s.beat % 2 == 0 { 1.0 } else { 1.02 }, native.SMOOTH)
+            v.col("dropzone", native.Style { scale: dscale, gap: 10.0, padding: 22.0, radius: 24.0, background: RED, gradient_to: CORAL, gradient_angle: 135.0, shadow_y: 10.0, shadow_blur: 26.0, shadow_color: RED.fade(0.35), align: .Center }) { v =>
+                action_icon(mut v, "upload", native.WHITE)
+                v.text("droptitle", "Open a file", native.Style { color: native.WHITE, font_size: 20.0, weight: .Bold })
+                v.text("dropsub", "Documents, photos, video, music, code, archives — anything.", native.Style { color: native.WHITE.fade(0.88), font_size: 13.0, text_align: .Center })
+                v.button("browse", "Browse files", .PickDocs, native.Style { background: native.WHITE, color: RED, padding_y: 12.0, padding_x: 22.0, radius: 24.0, font_size: 15.0, weight: .Bold, text_align: .Center, press_scale: 0.95 })
+            }
+            v.row("actions3", native.Style { gap: 10.0 }) { v =>
+                action_card(mut v, "camera", "Camera", "Snap a photo to view", .PickCamera, dark)
+                action_card(mut v, "photo", "Photos", "Gallery picks, multi-select", .PickPhotos, dark)
+                action_card(mut v, "link", "Paste link", "Any URL, PDF or page", .OpenUrlSheet, dark)
+            }
+            v.text("trytitle", "TRY A LINK", native.Style { color: ink.fade(0.5), ..LABEL })
+            v.row("samples", native.Style { gap: 10.0 }) { v =>
+                v.button("samplepdf", "Sample PDF", .SampleUrl("https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"), native.Style { flex: 1.0, ..ghost_btn(dark) })
+                v.button("sampleweb", "example.com", .SampleUrl("https://example.com/"), native.Style { flex: 1.0, ..ghost_btn(dark) })
+            }
+            v.col("powercard", native.Style { gap: 12.0, padding: 16.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+                v.text("powert", "BLOOD NATIVE POWER", native.Style { color: RED, ..LABEL })
+                v.row("metrics", native.Style { gap: 10.0 }) { v =>
+                    v.col("m1", native.Style { flex: 1.0, gap: 3.0 }) { v =>
+                        v.text("l", "SPRINGS", native.Style { color: RED, ..LABEL })
+                        v.text("v", "Native", native.Style { color: ink, font_size: 15.0, weight: .Semibold })
+                    }
+                    v.col("m2", native.Style { flex: 1.0, gap: 3.0 }) { v =>
+                        v.text("l", "VIEWS", native.Style { color: RED, ..LABEL })
+                        v.text("v", "Real", native.Style { color: ink, font_size: 15.0, weight: .Semibold })
+                    }
+                    v.col("m3", native.Style { flex: 1.0, gap: 3.0 }) { v =>
+                        v.text("l", "LOGIC", native.Style { color: RED, ..LABEL })
+                        v.text("v", "Pure Blood", native.Style { color: ink, font_size: 15.0, weight: .Semibold })
+                    }
+                }
+                v.row("beatrow", native.Style { align: .Center, justify: .Between }) { v =>
+                    v.text("bl", "HEARTBEATS", native.Style { color: ink.fade(0.55), ..LABEL })
+                    v.text("beatval", "${s.beat}", native.Style { color: ink, font_size: 15.0, weight: .Bold, tabular: true })
+                }
+                let bp = v.spring("powerball", if s.beat % 2 == 0 { 1.0 } else { 1.22 }, native.BOUNCY)
+                let br = v.spring("powerrot", s.beat.to_f32() * 36.0, native.SNAPPY)
+                v.row("ballstage", native.Style { height: 56.0, align: .Center, justify: .Center, gap: 18.0 }) { v =>
+                    v.space("b1", native.Style { width: 34.0, height: 34.0, radius: 17.0, background: RED, gradient_to: CORAL, gradient_angle: 135.0, scale: bp, shadow_y: 6.0, shadow_blur: 16.0, shadow_color: RED.fade(0.4) })
+                    v.space("b2", native.Style { width: 22.0, height: 22.0, radius: 6.0, background: CORAL, rotate: br, scale: bp })
+                }
+            }
+        }
+        draw_toast(s, mut v, 96.0)
+    }
+}
+
+// ---------- draw: settings tab ----------
+
+priv fn draw_settings(s: State, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    v.col("page", native.Style { flex: 1.0, padding_top: v.env.top + 12.0, padding_bottom: v.env.bottom + 10.0 }) { v =>
+        v.scroll("scroll", native.Style { flex: 1.0, padding_x: 20.0, padding_bottom: 20.0, gap: 14.0 }) { v =>
+            v.text("eyebrow", "SETTINGS", native.Style { color: RED, ..EYEBROW })
+            v.text("title", "Make it yours.", native.Style { color: ink, font_size: 30.0, line_height: 36.0, weight: .Bold, letter_spacing: -0.6 })
+            v.col("hapticscard", native.Style { padding: 16.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+                v.row("hrow", native.Style { align: .Center, gap: 12.0 }) { v =>
+                    v.col("ht", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                        v.text("t", "Haptics", native.Style { color: ink, font_size: 16.0, weight: .Semibold })
+                        v.text("d", "Tiny taps when files open and land.", native.Style { color: ink.fade(0.55), font_size: 13.0 })
+                    }
+                    v.switch("hapticssw", s.haptics_on, RED) { on2 => .SetHaptics(on2) }
+                }
+            }
+            v.col("gridcard", native.Style { padding: 16.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+                v.row("grow2", native.Style { align: .Center, gap: 12.0 }) { v =>
+                    v.col("gt", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                        v.text("t", "Grid view", native.Style { color: ink, font_size: 16.0, weight: .Semibold })
+                        v.text("d", "Big thumbnails instead of the list.", native.Style { color: ink.fade(0.55), font_size: 13.0 })
+                    }
+                    v.switch("gridsw2", s.grid, RED) { on2 => .SetGrid(on2) }
+                }
+            }
+            v.col("libcard", native.Style { gap: 12.0, padding: 16.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+                v.text("lt", "LIBRARY", native.Style { color: RED, ..LABEL })
+                v.row("lrow", native.Style { align: .Center, justify: .Between }) { v =>
+                    v.text("l", "Files", native.Style { color: ink.fade(0.6), font_size: 14.0 })
+                    v.text("v", "${s.files.len()}", native.Style { color: ink, font_size: 14.0, weight: .Semibold, tabular: true })
+                }
+                v.row("srow", native.Style { align: .Center, justify: .Between }) { v =>
+                    v.text("l", "On this device", native.Style { color: ink.fade(0.6), font_size: 14.0 })
+                    v.text("v", fmt_size(total_size(s)), native.Style { color: ink, font_size: 14.0, weight: .Semibold, tabular: true })
+                }
+                v.button("savenow", "Save library now", .SaveRecents, ghost_btn(dark))
+                v.button("clearall", "Clear library", .ClearAllAsk, native.Style { background: RED.fade(0.12), color: RED, ..BTN_GHOST_BASE })
+            }
+            v.col("democard", native.Style { gap: 12.0, padding: 16.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+                v.text("dt", "SPRING PLAYGROUND", native.Style { color: RED, ..LABEL })
+                v.text("dd", "Two springs, one heartbeat. Wild makes them jump.", native.Style { color: ink.fade(0.6), font_size: 13.0 })
+                let b1 = v.spring("demoball1", if s.demo_wild { 1.35 } else { 0.85 }, native.BOUNCY)
+                let b2 = v.spring("demoball2", if s.demo_wild { 1.1 } else { 0.95 }, native.SNAPPY)
+                let r2 = v.spring("demorot", s.beat.to_f32() * 30.0, native.SMOOTH)
+                v.row("demostage", native.Style { height: 84.0, align: .Center, justify: .Center, gap: 22.0 }) { v =>
+                    v.space("ball1", native.Style { width: 44.0, height: 44.0, radius: 22.0, background: RED, gradient_to: CORAL, gradient_angle: 135.0, scale: b1, shadow_y: 8.0, shadow_blur: 18.0, shadow_color: RED.fade(0.4) })
+                    v.space("ball2", native.Style { width: 30.0, height: 30.0, radius: 8.0, background: CORAL, scale: b2, rotate: r2 })
+                }
+                v.row("demobtns", native.Style { gap: 10.0 }) { v =>
+                    v.button("calm", "Calm", .DemoWild(false), native.Style { flex: 1.0, background: if s.demo_wild { cardc(dark) } else { ink }, color: if s.demo_wild { ink } else { paperc(dark) }, ..BTN_GHOST_BASE })
+                    v.button("wild", "Wild", .DemoWild(true), native.Style { flex: 1.0, background: if s.demo_wild { RED } else { cardc(dark) }, color: if s.demo_wild { native.WHITE } else { ink }, ..BTN_GHOST_BASE })
+                }
+            }
+            v.col("aboutcard", native.Style { gap: 8.0, padding: 16.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+                v.text("at", "Blood Viewer", native.Style { color: ink, font_size: 17.0, weight: .Bold })
+                v.text("ab", "Written in Blood, drawn as real native views. Classification, fuzzy search, CSV, Markdown and code colours are pure Blood in this app; official anomalyco package copies are vendored in /vendor ready to swap in. Files never leave this device.", native.Style { color: ink.fade(0.65), font_size: 13.5, line_height: 19.0 })
+            }
+        }
+        draw_toast(s, mut v, 96.0)
+    }
+}
+
+// ---------- draw: sheets ----------
+
+priv fn url_sheet_page(s: State, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    v.col("page", native.Style { flex: 1.0, padding: 22.0, gap: 14.0 }) { v =>
+        v.text("title", "Open a link", native.Style { color: ink, font_size: 24.0, weight: .Bold })
+        v.text("desc", "Paste any web page, PDF or file link. It opens instantly in the viewer.", native.Style { color: ink.fade(0.62), ..BODY })
+        v.field("urlfield", s.url_text, native.Field { placeholder: "https://example.com/report.pdf", keyboard: .Url, return_key: .Go, capitalize: .None, autocorrect: false, tint: RED }, native.Style { height: 52.0, radius: 14.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark), padding_x: 14.0, font_size: 15.0, color: ink }) { move t => .UrlText(move t) }
+        v.on_submit(.GoUrl)
+        v.row("btns", native.Style { gap: 10.0 }) { v =>
+            v.button("cancel", "Cancel", .CloseUrlSheet, native.Style { flex: 1.0, margin_top: 2.0, ..ghost_btn(dark) })
+            v.button("go", "Open link", .GoUrl, native.Style { flex: 1.0, margin_top: 2.0, ..BTN_PRIMARY })
+        }
+        v.row("samples", native.Style { gap: 10.0 }) { v =>
+            v.button("samplepdf", "Sample PDF", .SampleUrl("https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"), native.Style { flex: 1.0, ..ghost_btn(dark) })
+            v.button("sampleweb", "example.com", .SampleUrl("https://example.com/"), native.Style { flex: 1.0, ..ghost_btn(dark) })
+        }
+    }
+}
+
+priv fn actions_page(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    v.col("page", native.Style { flex: 1.0, padding: 22.0, gap: 12.0 }) { v =>
+        v.lines("title", item.name, 2, native.Style { color: ink, font_size: 20.0, weight: .Bold, line_height: 25.0 })
+        v.text("meta", "${kind_label(item.kind)} · ${fmt_size(item.size)} · ${fmt_rel(v.time().to_u64(), item.opened)}", native.Style { color: ink.fade(0.55), font_size: 13.0 })
+        v.button("open", if item.kind is .Archive { "View contents" } else { "Open" }, .ActOpen, BTN_PRIMARY)
+        v.button("share", "Share / open with…", .ActShare, ghost_btn(dark))
+        v.button("copy", "Copy path", .ActCopy, ghost_btn(dark))
+        v.button("remove", "Remove from library", .ActRemove, native.Style { background: RED.fade(0.12), color: RED, ..BTN_GHOST_BASE })
+        v.button("cancel", "Cancel", .CloseActions, ghost_btn(dark))
+    }
+}
+
+// ---------- draw: viewer ----------
+
+priv fn viewer_page(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    v.col("page", native.Style { flex: 1.0, gap: 12.0, padding_x: 16.0, padding_top: 10.0, padding_bottom: v.env.bottom + 14.0 }) { v =>
+        v.row("metarow", native.Style { align: .Center, gap: 10.0 }) { v =>
+            v.col("badge", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 8.0, background: kind_color(item.kind).fade(0.16) }) { v =>
+                v.text("t", short_label(item.name, item.kind), native.Style { color: kind_color(item.kind), font_size: 11.0, weight: .Bold, letter_spacing: 0.6 })
+            }
+            v.text("meta", "${fmt_size(item.size)} · ${fmt_rel(v.time().to_u64(), item.opened)}", native.Style { color: ink.fade(0.55), font_size: 12.5 })
+            v.space("sp", native.Style { flex: 1.0 })
+            toolbar_btn(mut v, "sharebtn", .ShareUri(item.id), dark, "share")
+            toolbar_btn(mut v, "copybtn", .CopyUri(item.id), dark, "copy")
+            toolbar_btn(mut v, "extbtn", .ExternalUri(item.id), dark, "external")
+            toolbar_btn(mut v, "dotsbtn", .OpenActions(item.id), dark, "dots")
+        }
+        if item.kind is .Image {
+            image_viewer(s, item, mut v)
+        } else if item.kind is .Video {
+            video_viewer(s, item, mut v)
+        } else if item.kind is .Audio {
+            audio_viewer(s, item, mut v)
+        } else if item.kind is .Pdf {
+            pdf_viewer(s, item, mut v)
+        } else if is_texty(item.kind) {
+            if s.text_for != item.id {
+                v.col("stage", native.Style { flex: 1.0, align: .Center, justify: .Center }) { v =>
+                    loading_row("readload", "Reading file…", mut v)
+                }
+            } else {
+                text_viewer(s, item, mut v)
+            }
+        } else if item.kind is .Archive {
+            archive_viewer(s, item, mut v)
+        } else if item.kind is .Html {
+            web_viewer(s, item, mut v)
+        } else {
+            fallback_card(s, item, mut v)
+        }
+        draw_toast(s, mut v, 30.0)
+    }
+}
+
+priv fn image_viewer(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    let pan = v.spring_held("pan", s.img_hand, 0.0, native.SNAPPY)
+    v.col("stage", native.Style { flex: 1.0, gap: 12.0 }) { v =>
+        v.col("panwrap", native.Style { flex: 1.0, move_x: pan, radius: 20.0, overflow: .Hidden, background: cardc(dark), border_width: 1.0, border_color: linec(dark), align: .Center, justify: .Center }) { v =>
+            v.on_drag { d => .ImgPan(d.x, d.y, d.held()) }
+            v.image("photo", item.uri, if s.zoom_cover { .Cover } else { .Contain }, native.Style { flex: 1.0, width_pct: 100.0, height_pct: 100.0 })
+        }
+        v.row("zoomrow", native.Style { gap: 10.0 }) { v =>
+            v.button("fitbtn", "Fit", .SetZoom(false), native.Style { flex: 1.0, background: if s.zoom_cover { cardc(dark) } else { ink }, color: if s.zoom_cover { ink } else { paperc(dark) }, border_width: 1.0, border_color: linec(dark), ..BTN_GHOST_BASE })
+            v.button("fillbtn", "Fill frame", .SetZoom(true), native.Style { flex: 1.0, background: if s.zoom_cover { ink } else { cardc(dark) }, color: if s.zoom_cover { paperc(dark) } else { ink }, border_width: 1.0, border_color: linec(dark), ..BTN_GHOST_BASE })
+        }
+        v.text("hint", "Drag the picture to pan it — it springs back on release.", native.Style { color: ink.fade(0.5), font_size: 12.0, text_align: .Center })
+        v.strip("thumbs", native.Style { gap: 8.0, height: 62.0, padding_y: 3.0 }, native.ScrollOptions { bars: false }) { v =>
+            for f in s.files {
+                if f.kind is .Image {
+                    v.col("t${f.id}", native.Style { width: 56.0, height: 56.0, radius: 14.0, overflow: .Hidden, background: cardc(dark), border_width: if f.id == item.id { 2.5 } else { 0.0 }, border_color: RED, press_opacity: 0.7 }) { v =>
+                        v.on_press(.OpenFile(f.id))
+                        v.image("im", f.uri, .Cover, native.Style { flex: 1.0, width: 56.0, height: 56.0 })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn video_viewer(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    let view_name = if v.env.platform is .Android { "ExpoVideo.SurfaceVideoView" } else { "ExpoVideo.VideoView" }
+    let props = std.json.encode(VideoProps { nativeControls: false, contentFit: "contain" })
+    v.col("stage", native.Style { flex: 1.0, gap: 12.0 }) { v =>
+        v.native("clip", view_name, props, native.Style { flex: 1.0, radius: 20.0, overflow: .Hidden, background: native.BLACK }) { v =>
+            v.prop_object("player", "ExpoVideo", "VideoPlayer", "[{\"uri\":${native.quoted(item.uri)}},false]")
+            v.on_event("onFirstFrameRender") { move _ => .VidReady }
+        }
+        if !s.video_ready { loading_row("loadingrow", "Loading video…", mut v) }
+        v.row("controls", native.Style { gap: 10.0 }) { v =>
+            v.button("playpause", if s.video_playing { "Pause" } else { "Play" }, .VidToggle, native.Style { flex: 1.0, ..BTN_PRIMARY })
+            v.button("mute", if s.video_muted { "Unmute" } else { "Mute" }, .VidMuteToggle, ghost_btn(dark))
+            v.button("full", "Fullscreen", .VidFullscreen, ghost_btn(dark))
+        }
+        v.text("hint", "Native video surface, player object owned by Blood.", native.Style { color: ink.fade(0.5), font_size: 12.0, text_align: .Center })
+    }
+}
+
+priv fn audio_viewer(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    if s.audio_playing { v.every("audiotick", 600.0, .AudioTick) }
+    let rot = v.spring("discrot", s.audio_pos.to_f32() * 40.0, native.SMOOTH)
+    let pct = if s.audio_dur > 0 {
+        let p = s.audio_pos.to_f32() * 100.0 / s.audio_dur.to_f32()
+        if p > 100.0 { 100.0 } else { p }
+    } else { 0.0 }
+    v.col("stage", native.Style { flex: 1.0, align: .Center, justify: .Center, gap: 16.0, padding_top: 8.0 }) { v =>
+        v.col("disc", native.Style { width: 158.0, height: 158.0, radius: 79.0, background: RED, gradient_to: CORAL, gradient_angle: 135.0, rotate: rot, align: .Center, justify: .Center, shadow_y: 12.0, shadow_blur: 28.0, shadow_color: RED.fade(0.35) }) { v =>
+            v.col("inner", native.Style { width: 62.0, height: 62.0, radius: 31.0, background: paperc(dark), align: .Center, justify: .Center }) { v =>
+                v.space("dot", native.Style { width: 18.0, height: 18.0, radius: 9.0, background: RED })
+            }
+        }
+        v.lines("title", item.name, 1, native.Style { color: ink, font_size: 19.0, weight: .Bold, text_align: .Center })
+        v.text("sub", "${kind_label(item.kind)} · ${fmt_size(item.size)}", native.Style { color: ink.fade(0.55), font_size: 12.5 })
+        v.row("eq", native.Style { height: 46.0, gap: 7.0, align: .End, justify: .Center }) { v =>
+            for i in 0..7 {
+                let target = if s.audio_playing { 12.0 + ((s.audio_pos * 3 + i * 7) % 5).to_f32() * 7.0 } else { 12.0 }
+                let h = v.spring("eq${i}", target, native.BOUNCY)
+                v.space("bar${i}", native.Style { width: 9.0, height: h, radius: 4.5, background: RED.fade(1.0 - i.to_f32() * 0.08) })
+            }
+        }
+        v.col("progress", native.Style { width_pct: 100.0, height: 9.0, radius: 4.5, background: ink.fade(0.12) }) { v =>
+            v.space("fill", native.Style { width_pct: pct, height: 9.0, radius: 4.5, background: RED, gradient_to: CORAL, gradient_angle: 90.0 })
+        }
+        v.row("times", native.Style { width_pct: 100.0, justify: .Between }) { v =>
+            v.text("pos", fmt_clock(s.audio_pos), native.Style { color: ink, font_size: 13.0, weight: .Semibold, tabular: true })
+            v.text("dur", fmt_clock(s.audio_dur), native.Style { color: ink.fade(0.55), font_size: 13.0, tabular: true })
+        }
+        v.row("controls", native.Style { gap: 14.0, align: .Center }) { v =>
+            v.button("back10", "-10s", .AudioBack10, native.Style { width: 64.0, padding_y: 24.0, radius: 32.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark), color: ink, font_size: 13.0, weight: .Bold, text_align: .Center, press_scale: 0.94 })
+            v.button("playpause", if s.audio_playing { "Pause" } else { "Play" }, .AudioToggle, native.Style { width: 80.0, padding_y: 28.0, radius: 40.0, background: RED, gradient_to: CORAL, gradient_angle: 135.0, color: native.WHITE, font_size: 17.0, weight: .Bold, text_align: .Center, press_scale: 0.95 })
+            v.button("fwd10", "+10s", .AudioFwd10, native.Style { width: 64.0, padding_y: 24.0, radius: 32.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark), color: ink, font_size: 13.0, weight: .Bold, text_align: .Center, press_scale: 0.94 })
+        }
+        v.button("stopbtn", "Stop", .AudioStop, ghost_btn(dark))
+    }
+}
+
+priv fn pdf_viewer(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    v.col("stage", native.Style { flex: 1.0, gap: 12.0 }) { v =>
+        if item.uri.starts_with("http://") || item.uri.starts_with("https://") {
+            v.col("remotecard", native.Style { flex: 1.0, justify: .Center, align: .Center, gap: 12.0, padding: 24.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+                kind_icon(mut v, .Pdf, kind_color(.Pdf), 52.0)
+                v.text("t", "Remote PDF", native.Style { color: ink, font_size: 19.0, weight: .Bold, text_align: .Center })
+                v.text("d", "This link points at a PDF on the web. The native reader works with files on this device — open it in your browser instead.", native.Style { color: ink.fade(0.6), font_size: 14.0, line_height: 20.0, text_align: .Center })
+                v.button("openbtn", "Open in browser", .ExternalUri(item.id), BTN_PRIMARY)
+            }
+        } else if s.pdf_error.len() > 0 {
+            v.col("errcard", native.Style { flex: 1.0, justify: .Center, align: .Center, gap: 12.0, padding: 24.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+                kind_icon(mut v, .Pdf, kind_color(.Pdf), 52.0)
+                v.lines("errt", s.pdf_error, 3, native.Style { color: ink, font_size: 15.0, text_align: .Center, line_height: 21.0 })
+                v.button("retrybtn", "Try again", .PdfRetry, BTN_PRIMARY)
+                v.button("openbtn", "Open with…", .ExternalUri(item.id), ghost_btn(dark))
+            }
+        } else {
+            let path = strip_file_prefix(item.uri)
+            let props = std.json.encode(PdfProps { path, enablePaging: true, enableAntialiasing: true, enableDoubleTapZoom: true })
+            v.native("pdf${s.pdf_try}", "RNPDFPdfView", props, native.Style { flex: 1.0, radius: 16.0, overflow: .Hidden, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+                v.on_event("onChange") { move e => .PdfChanged(e.body.clone()) }
+            }
+            v.row("pagerow", native.Style { align: .Center, justify: .Between }) { v =>
+                if s.pdf_pages == 0 {
+                    v.spinner("spin", RED)
+                    v.text("pagelabel", "Opening PDF…", native.Style { color: ink.fade(0.6), font_size: 13.0 })
+                } else {
+                    v.text("pagelabel", "Page ${s.pdf_page} of ${s.pdf_pages}", native.Style { color: ink, font_size: 13.5, weight: .Semibold, tabular: true })
+                    v.text("hint2", "Swipe to turn pages · pinch to zoom", native.Style { color: ink.fade(0.5), font_size: 12.0 })
+                }
+            }
+        }
+    }
+}
+
+priv fn text_viewer(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    v.col("stage", native.Style { flex: 1.0, gap: 10.0 }) { v =>
+        v.row("inforow", native.Style { align: .Center, justify: .Between }) { v =>
+            v.text("info", "${count_lines(s.text_body)} lines · ${fmt_size(s.text_size)}", native.Style { color: ink.fade(0.55), ..LABEL })
+            if s.text_size > s.text_body.len() {
+                v.text("cap", "Preview capped at 512 KB", native.Style { color: native.rgb(0xB26A00), font_size: 11.0, weight: .Bold })
+            }
+        }
+        if s.error.len() > 0 && s.text_body.is_empty() {
+            v.col("errcard", native.Style { flex: 1.0, justify: .Center, align: .Center, gap: 12.0, padding: 24.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+                kind_icon(mut v, .Other, ink.fade(0.5), 44.0)
+                v.text("errt", s.error, native.Style { color: ink, font_size: 16.0, weight: .Semibold, text_align: .Center })
+                v.button("retry", "Try reading again", .RetryText, BTN_PRIMARY)
+                v.button("dismiss", "Dismiss", .DismissError, ghost_btn(dark))
+            }
+        } else if item.kind is .Csv {
+            csv_table(s, mut v)
+        } else if item.kind is .Md {
+            v.scroll("mdscroll", native.Style { flex: 1.0, gap: 4.0, padding_bottom: 24.0 }) { v =>
+                md_lines(s, mut v)
+            }
+        } else if item.kind is .Code {
+            v.scroll("codescroll", native.Style { flex: 1.0, padding_bottom: 24.0 }) { v =>
+                code_lines(s, item, mut v)
+            }
+        } else {
+            v.scroll("textscroll", native.Style { flex: 1.0, padding_bottom: 24.0 }) { v =>
+                v.text("body", s.text_body, native.Style { color: ink, font_size: 15.0, line_height: 23.0 })
+            }
+        }
+    }
+}
+
+priv fn csv_table(s: State, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    let rows = parse_csv(s.text_body)
+    if rows.is_empty() {
+        v.col("emptycsv", native.Style { flex: 1.0, align: .Center, justify: .Center }) { v =>
+            v.text("t", "Empty file", native.Style { color: ink.fade(0.55), font_size: 15.0 })
+        }
+    } else {
+        v.strip("csvscroll", native.Style { flex: 1.0 }, native.ScrollOptions { bars: true }) { v =>
+            v.col("table", native.Style { gap: 0.0 }) { v =>
+                for r in 0..rows.len() {
+                    let vals = rows[r]
+                    let head = r == 0
+                    v.row("row${r}", native.Style { height: 38.0, align: .Center, padding_x: 4.0, background: if head { RED } else if r % 2 == 0 { cardc(dark) } else { paperc(dark) } }) { v =>
+                        for c in 0..vals.len() {
+                            if c < 10 {
+                                v.col("cell${c}", native.Style { width: 148.0, padding_x: 8.0, justify: .Center }) { v =>
+                                    v.lines("t", vals[c], 1, native.Style { color: if head { native.WHITE } else { ink }, font_size: 13.0, weight: if head { .Bold } else { .Regular } })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn inline_md(mut v: native.View<Msg>, key: str, text: str, dark: bool, size: f32) {
+    let ink = inkc(dark)
+    v.rich(key, native.Style { font_size: size, line_height: size * 1.45, color: ink }) { v =>
+        let parts = text.split("**")
+        for j in 0..parts.len() {
+            let seg = parts[j]
+            if j % 2 == 1 {
+                v.span("${key}s${j}", seg, native.Style { weight: .Bold, color: ink, font_size: size })
+            } else {
+                let subs = seg.split("`")
+                for k2 in 0..subs.len() {
+                    if k2 % 2 == 1 {
+                        v.span("${key}s${j}x${k2}", subs[k2], native.Style { font: .Mono, font_size: size - 1.0, color: RED })
+                    } else if !subs[k2].is_empty() {
+                        v.span("${key}s${j}x${k2}", subs[k2], native.Style { color: ink, font_size: size })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn md_lines(s: State, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    let lines = s.text_body.split("\n")
+    let n = if lines.len() > 300 { 300 } else { lines.len() }
+    let in_code = false
+    for i in 0..n {
+        let line = lines[i]
+        let t = line.trim()
+        if t.starts_with("```") {
+            in_code = !in_code
+            v.space("md${i}", native.Style { height: 6.0 })
+        } else if in_code {
+            v.col("md${i}", native.Style { padding_x: 12.0, padding_y: 9.0, radius: 10.0, background: cardc(dark) }) { v =>
+                v.text("t", line, native.Style { font: .Mono, font_size: 12.5, color: ink })
+            }
+        } else if t.starts_with("### ") {
+            v.text("md${i}", t[4..t.len()], native.Style { color: ink, font_size: 17.0, line_height: 23.0, weight: .Bold, padding_top: 6.0 })
+        } else if t.starts_with("## ") {
+            v.text("md${i}", t[3..t.len()], native.Style { color: ink, font_size: 21.0, line_height: 27.0, weight: .Bold, padding_top: 8.0 })
+        } else if t.starts_with("# ") {
+            v.text("md${i}", t[2..t.len()], native.Style { color: ink, font_size: 26.0, line_height: 32.0, weight: .Bold, padding_top: 8.0 })
+        } else if t.starts_with("- ") || t.starts_with("* ") {
+            v.row("md${i}", native.Style { gap: 8.0 }) { v =>
+                v.text("bul", "•", native.Style { color: RED, font_size: 16.0, weight: .Bold })
+                inline_md(mut v, "md${i}r", t[2..t.len()], dark, 15.0)
+            }
+        } else if t.starts_with("> ") {
+            v.col("md${i}", native.Style { border_left: 3.0, border_color: RED, padding_left: 12.0, padding_y: 2.0 }) { v =>
+                inline_md(mut v, "md${i}r", t[2..t.len()], dark, 15.0)
+            }
+        } else if t.is_empty() {
+            v.space("md${i}", native.Style { height: 8.0 })
+        } else {
+            inline_md(mut v, "md${i}r", t, dark, 15.0)
+        }
+    }
+}
+
+priv fn code_lines(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    let lang = lang_for(item.name)
+    let lines = s.text_body.split("\n")
+    let n = if lines.len() > 400 { 400 } else { lines.len() }
+    for i in 0..n {
+        let runs = lex_colors(lines[i], lang, dark)
+        v.row("lc${i}", native.Style { gap: 10.0, padding_y: 1.0 }) { v =>
+            v.text("no", "${i + 1}", native.Style { width: 38.0, text_align: .Right, color: ink.fade(0.38), font_size: 12.0, font: .Mono, tabular: true })
+            v.rich("code", native.Style { font: .Mono, font_size: 13.0, line_height: 19.0, color: ink }) { v =>
+                for j in 0..runs.len() {
+                    v.span("t${j}", runs[j].0, native.Style { font: .Mono, font_size: 13.0, color: runs[j].1 })
+                }
+            }
+        }
+    }
+}
+
+priv fn archive_viewer(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    v.col("stage", native.Style { flex: 1.0, gap: 10.0 }) { v =>
+        if s.zip_for != item.id {
+            loading_row("zipinfo", "Listing archive…", mut v)
+        } else {
+            v.text("info", "${s.zip_entries.len()} entries", native.Style { color: ink.fade(0.55), ..LABEL })
+        }
+        v.list("entries", s.zip_entries.len(), 54.0, native.Style { flex: 1.0, padding_x: 2.0, padding_bottom: 16.0 }) { v, i =>
+            let e = s.zip_entries[i]
+            v.row("entry", native.Style { height: 46.0, gap: 10.0, padding_x: 12.0, radius: 14.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark), align: .Center }) { v =>
+                kind_icon(mut v, .Text, kind_color(.Archive), 22.0)
+                v.lines("name", e.name, 1, native.Style { flex: 1.0, color: ink, font_size: 13.5 })
+                v.text("size", fmt_size(e.size), native.Style { color: ink.fade(0.55), font_size: 12.0, tabular: true })
+            }
+        }
+        if s.zip_for == item.id && s.zip_entries.is_empty() {
+            v.text("noentries", "No entries found — this archive may be corrupt or use an unsupported compression.", native.Style { color: ink.fade(0.55), font_size: 13.0, text_align: .Center })
+        }
+    }
+}
+
+priv fn meta_row2(key: str, label: str, value: str, mut v: native.View<Msg>) {
+    let ink = inkc(v.env.dark)
+    v.row(key, native.Style { justify: .Between, align: .Center, gap: 12.0 }) { v =>
+        v.text("l", label, native.Style { color: ink.fade(0.55), font_size: 12.5, weight: .Semibold })
+        v.lines("val", value, 2, native.Style { color: ink, font_size: 13.5, text_align: .Right })
+    }
+}
+
+priv fn fallback_card(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    let kc = kind_color(item.kind)
+    v.col("stage", native.Style { flex: 1.0, align: .Center, justify: .Center, gap: 14.0, padding: 8.0 }) { v =>
+        v.col("iconwrap", native.Style { width: 88.0, height: 88.0, radius: 26.0, background: kc.fade(0.16), align: .Center, justify: .Center }) { v =>
+            kind_icon(mut v, item.kind, kc, 44.0)
+        }
+        v.lines("name", item.name, 2, native.Style { color: ink, font_size: 19.0, weight: .Bold, text_align: .Center, line_height: 24.0 })
+        v.text("sub", "${kind_label(item.kind)} · ${fmt_size(item.size)}", native.Style { color: ink.fade(0.55), font_size: 13.0 })
+        v.col("metacard", native.Style { width_pct: 100.0, gap: 10.0, padding: 16.0, radius: 20.0, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v =>
+            meta_row2("rowtype", "Type", "${kind_label(item.kind)}${if ext_of(item.name).is_empty() { "" } else { " · .${ext_of(item.name)}" }}", mut v)
+            meta_row2("rowmime", "MIME", if item.mime.is_empty() { "—" } else { item.mime }, mut v)
+            meta_row2("rowsize", "Size", fmt_size(item.size), mut v)
+            meta_row2("rowpath", "Path", item.uri, mut v)
+        }
+        v.button("openwith", "Open with…", .ExternalUri(item.id), native.Style { width_pct: 100.0, ..BTN_PRIMARY })
+        v.row("altrow", native.Style { width_pct: 100.0, gap: 10.0 }) { v =>
+            v.button("share2", "Share", .ShareUri(item.id), native.Style { flex: 1.0, ..ghost_btn(dark) })
+            v.button("copy2", "Copy path", .CopyUri(item.id), native.Style { flex: 1.0, ..ghost_btn(dark) })
+        }
+    }
+}
+
+priv fn web_viewer(s: State, item: FileItem, mut v: native.View<Msg>) {
+    let dark = v.env.dark
+    let ink = inkc(dark)
+    let props = std.json.encode(WebProps { source: WebSource { uri: item.uri } })
+    v.col("stage", native.Style { flex: 1.0, gap: 12.0 }) { v =>
+        v.native("webview", "ExpoDomWebViewModule", props, native.Style { flex: 1.0, radius: 16.0, overflow: .Hidden, background: cardc(dark), border_width: 1.0, border_color: linec(dark) }) { v => {} }
+        v.row("controls", native.Style { gap: 10.0 }) { v =>
+            v.button("reload", "Reload", .WebReload, native.Style { flex: 1.0, ..ghost_btn(dark) })
+            v.button("openext", "Open in browser", .ExternalUri(item.id), native.Style { flex: 1.0, ..BTN_PRIMARY })
+        }
+        v.text("hint", "Live web view, drawn by Blood.", native.Style { color: ink.fade(0.5), font_size: 12.0, text_align: .Center })
+    }
+}
+
+
+or: ink.fade(0.5), font_size: 12.0, text_align: .Center })
+    }
+}
+
+
